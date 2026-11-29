@@ -9,6 +9,8 @@
 ![python](https://img.shields.io/badge/python-3.9%2B-blue)
 ![dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
 
+**⬇️ [下载最新版](https://github.com/Wangsheyu/autotyper/releases/latest)** —— 解压即用，不用装任何依赖
+
 ---
 
 ## 它能做什么
