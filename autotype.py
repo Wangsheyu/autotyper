@@ -1,47 +1,52 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-autotype.py —— macOS 自动打字机（v1.5）
+autotype.py —— 自动打字机（v1.6，macOS + Windows）
 
 把「你复制到剪贴板的文本」输入到当前获得焦点的输入框（网页、聊天框、任意 App）。
 
 基本流程（没有倒计时）：
-    1. 在终端运行  python3 autotype.py
-    2. 复制一段文字（⌘C）
+    1. 运行脚本：macOS  python3 autotype.py      Windows  双击 start-autotype.bat
+    2. 复制一段文字（macOS ⌘C / Windows Ctrl+C）
     3. 用鼠标点一下网页输入框
-    4. 按下 ⌃⌥⌘N —— 这一次按键会被脚本接管，不是原生粘贴，而是由脚本把文字逐字敲进去
-       （默认快捷键是 ⌃⌥⌘N，可用 --hotkey 换成 ⌘⌥N / ⌘⇧V / ⌘V）
+    4. 按下快捷键 —— 这一次按键会被脚本接管，不是原生粘贴，而是由脚本把文字逐字敲进去
+       macOS   默认 ⌃⌥⌘N，可用 --hotkey 换成 ⌘⌥N / ⌘⇧V / ⌘V
+       Windows 默认 Ctrl+Alt+Shift+N，可用 --hotkey 换成 Ctrl+Alt+N
 
-依赖：只用 macOS 自带能力（pbpaste / CoreGraphics / CoreFoundation），无需 pip 安装任何东西。
+依赖：只用系统自带能力，无需 pip 安装任何东西。
+    macOS    pbpaste / pbcopy + CoreGraphics + CoreFoundation
+    Windows  user32（SendInput / RegisterHotKey / 剪贴板）+ kernel32
 
-⚠️ 首次运行需要给「终端」授予「辅助功能」权限，否则 macOS 会静默丢弃模拟按键、
-   也无法监听 ⌃⌥⌘N：
+⚠️ macOS 首次运行需要给「终端」授予「辅助功能」权限，否则系统会静默丢弃模拟按键、
+   也无法监听快捷键：
    系统设置 → 隐私与安全性 → 辅助功能 → 打开你的终端 App（Terminal / iTerm / VS Code 等）
    如果还是不行，再把 python3 可执行文件本身也加进去：
      /Library/Frameworks/Python.framework/Versions/3.14/bin/python3
-   运行 python3 autotype.py --selftest 可以检查权限是否就绪。
+   Windows 不需要额外授权；但如果目标窗口是「以管理员身份运行」的，普通进程无法向它注入
+   按键（Windows 的 UIPI 限制），请让两边权限一致。
+   运行 python3 autotype.py --selftest 可以检查环境是否就绪。
 
-💡 关于中文输入法：逐字打字时，如果当前是中文输入法（拼音/双拼/五笔等），
-   按键会被输入法当成拼音吞掉。脚本会「临时切到英文键盘布局(ABC) → 打字 → 切回原输入法」，
-   所以中文也能逐字敲进输入框；也可以用 --no-switch-layout 关闭，或用 --method paste。
+💡 关于中文输入法：macOS 逐字打字会「临时切到英文键盘布局(ABC) → 打字 → 切回原输入法」，
+   避免按键被输入法当成拼音吞掉；Windows 用 KEYEVENTF_UNICODE 直接注入 Unicode 码元，
+   与键盘布局和输入法都无关，不需要切换。
 
 💡 关于输入方式：默认一律「逐字输入」（合成键盘事件，不碰剪贴板），所以对禁用了粘贴的
    输入框（如学习通答题框）也能照常输入。粘贴方式需要显式指定：--method paste，
    或 --auto-paste-chars N 让超长文本自动改用粘贴。
 
-常用示例：
-    python3 autotype.py                          # 监听剪贴板（主用法）
-    python3 autotype.py --text "你好，世界"       # 直接输入指定文本（同样按 ⌃⌥⌘N 开始）
-    python3 autotype.py --file note.txt          # 输入文件内容
-    python3 autotype.py --method paste           # 一律用「粘贴」
-    python3 autotype.py --trigger delay --delay 3  # 老行为：倒计时后输入
-    python3 autotype.py --hotkey cmd-opt-n       # 改用 ⌘⌥N 作为开始信号
-    python3 autotype.py --hotkey cmd-shift-v     # 改用 ⌘⇧V 作为开始信号
-    python3 autotype.py --trigger now            # 复制后立刻输入（不等待快捷键）
-    python3 autotype.py --newline enter          # 回车换行（单行输入框慎用，会触发提交）
-    python3 autotype.py --click 640,420          # 先点一下屏幕坐标再输入
-    python3 autotype.py --dry-run --text "abc"   # 只打印计划，不动键盘
-    python3 autotype.py --selftest               # 检查环境与权限
+常用示例（macOS 用 python3，Windows 用 python 或 py）：
+    autotype.py                          # 监听剪贴板（主用法）
+    autotype.py --text "你好，世界"       # 直接输入指定文本（同样按快捷键开始）
+    autotype.py --file note.txt          # 输入文件内容
+    autotype.py --method paste           # 一律用「粘贴」
+    autotype.py --trigger delay --delay 3  # 老行为：倒计时后输入
+    autotype.py --hotkey ctrl-alt-n      # Windows 改用 Ctrl+Alt+N
+    autotype.py --hotkey cmd-opt-n       # macOS 改用 ⌘⌥N
+    autotype.py --trigger now            # 复制后立刻输入（不等待快捷键）
+    autotype.py --newline enter          # 回车换行（单行输入框慎用，会触发提交）
+    autotype.py --click 640,420          # 先点一下屏幕坐标再输入
+    autotype.py --dry-run --text "abc"   # 只打印计划，不动键盘
+    autotype.py --selftest               # 检查环境与权限
 
 按 Ctrl+C 可退出；打字过程中按 Esc 可立即中止。
 """
@@ -56,6 +61,26 @@ import sys
 import time
 
 # ---------------------------------------------------------------- 常量
+
+IS_MAC = sys.platform == "darwin"
+IS_WIN = sys.platform == "win32"
+
+# Windows 虚拟键/修饰键常量（纯整数，放在这里让两台平台共用同一份快捷键表结构）
+VK_RETURN = 0x0D
+VK_TAB = 0x09
+VK_ESCAPE = 0x1B
+VK_SHIFT = 0x10
+VK_CONTROL = 0x11
+VK_MENU = 0x12          # Alt
+VK_LWIN = 0x5B
+VK_RWIN = 0x5C
+VK_V = 0x56
+VK_N = 0x4E
+MOD_ALT = 0x0001
+MOD_CONTROL = 0x0002
+MOD_SHIFT = 0x0004
+MOD_WIN = 0x0008
+MOD_NOREPEAT = 0x4000
 
 KEY_RETURN = 36
 KEY_TAB = 48
@@ -121,16 +146,29 @@ NEWLINE_HELP = {
 }
 
 # 名称 -> (显示名, 需要的修饰键, 按键 keycode)
-HOTKEYS = {
+# macOS 用 CGEvent 的修饰键标志，Windows 用 RegisterHotKey 的 MOD_* 常量
+MAC_HOTKEYS = {
     # 默认用三修饰键：⌃⌥⌘N。⌥⌘N 在 Finder 里是「新建智能文件夹」，会和系统撞车
     "ctrl-opt-cmd-n": ("⌃⌥⌘N", FLAG_CTRL | FLAG_OPT | FLAG_CMD, KEY_N),
     "cmd-opt-n":   ("⌘⌥N", FLAG_CMD | FLAG_OPT, KEY_N),
     "cmd-shift-v": ("⌘⇧V", FLAG_CMD | FLAG_SHIFT, KEY_V),
     "cmd-v":       ("⌘V", FLAG_CMD, KEY_V),
 }
-DEFAULT_HOTKEY = "ctrl-opt-cmd-n"
+WIN_HOTKEYS = {
+    # Ctrl+Alt+Shift+N：Windows 自身和常见软件都不占用，也不会和 Ctrl+V 粘贴冲突
+    "ctrl-alt-shift-n": ("Ctrl+Alt+Shift+N", MOD_CONTROL | MOD_ALT | MOD_SHIFT, VK_N),
+    "ctrl-alt-n":       ("Ctrl+Alt+N", MOD_CONTROL | MOD_ALT, VK_N),
+}
+
+DEFAULT_MAC_HOTKEY = "ctrl-opt-cmd-n"
+DEFAULT_WIN_HOTKEY = "ctrl-alt-shift-n"
+HOTKEYS = WIN_HOTKEYS if IS_WIN else MAC_HOTKEYS
+DEFAULT_HOTKEY = WIN_HOTKEYS_DEFAULT = DEFAULT_WIN_HOTKEY if IS_WIN else DEFAULT_MAC_HOTKEY
 HOTKEY_CHOICES = tuple(HOTKEYS)
 HOTKEY_LABELS = {name: spec[0] for name, spec in HOTKEYS.items()}
+DEFAULT_LABEL = HOTKEY_LABELS[DEFAULT_HOTKEY]
+PASTE_LABEL = "⌘V" if IS_MAC else "Ctrl+V"          # 粘贴键的显示写法
+RUN_HINT = "python3 autotype.py" if IS_MAC else "python autotype.py"
 HOTKEY_FLAGS = {name: spec[1] for name, spec in HOTKEYS.items()}
 HOTKEY_KEYCODES = {name: spec[2] for name, spec in HOTKEYS.items()}
 
@@ -199,6 +237,16 @@ def plan_tokens(text: str, newline: str = "shift-enter") -> list[tuple]:
         else:
             tokens.append(("text", ch))
     return tokens
+
+
+def print_plan(tokens) -> None:
+    """打印按键计划（--dry-run 用），两个平台的 Typer 共用。"""
+    print(f"[dry-run] 共 {len(tokens)} 个按键动作：")
+    for tok in tokens:
+        if tok[0] == "text":
+            print(f"  text {tok[1]!r}")
+        else:
+            print(f"  key  keycode={tok[1]} flags=0x{tok[2]:x}")
 
 
 def estimate_seconds(text: str, newline: str, speed: float) -> float:
@@ -551,8 +599,8 @@ class HotkeyTap:
     而且和脚本自己用来粘贴的 ⌘V 完全不会撞车。想换可以用 --hotkey。
     """
 
-    def __init__(self, verbose: bool = True, hotkey: str = DEFAULT_HOTKEY):
-        if hotkey not in HOTKEYS:
+    def __init__(self, verbose: bool = True, hotkey: str = DEFAULT_MAC_HOTKEY):
+        if hotkey not in MAC_HOTKEYS:
             raise ValueError(f"未知快捷键：{hotkey}")
         self.verbose = verbose
         self.hotkey = hotkey
@@ -838,16 +886,539 @@ def click_at(x: int, y: int) -> None:
         time.sleep(0.03)
 
 
+# ================================================================ Windows 后端
+#
+# 与 macOS 后端一一对应，但机制完全不同：
+#   输入    CoreGraphics Unicode 事件  →  SendInput + KEYEVENTF_UNICODE
+#   触发    CGEventTap 全局监听        →  RegisterHotKey + 消息泵
+#   剪贴板  pbpaste / pbcopy           →  Win32 剪贴板 API
+#   输入法  TISSelectInputSource       →  不需要（UNICODE 注入绕过输入法）
+#   权限    AXIsProcessTrusted         →  不需要
+
+# ---- Windows 事件/剪贴板常量
+KEYEVENTF_KEYUP = 0x0002
+KEYEVENTF_UNICODE = 0x0004
+INPUT_MOUSE = 0
+INPUT_KEYBOARD = 1
+WM_HOTKEY = 0x0312
+PM_REMOVE = 0x0001
+CF_UNICODETEXT = 13
+GMEM_MOVEABLE = 0x0002
+MOUSEEVENTF_LEFTDOWN = 0x0002
+MOUSEEVENTF_LEFTUP = 0x0004
+
+# INPUT 结构里的 ULONG_PTR：64 位进程是 8 字节，32 位是 4 字节
+ULONG_PTR = ctypes.c_uint64 if ctypes.sizeof(ctypes.c_void_p) == 8 else ctypes.c_uint32
+
+
+class _KEYBDINPUT(ctypes.Structure):
+    _fields_ = [("wVk", ctypes.c_uint16), ("wScan", ctypes.c_uint16),
+                ("dwFlags", ctypes.c_uint32), ("time", ctypes.c_uint32),
+                ("dwExtraInfo", ULONG_PTR)]
+
+
+class _MOUSEINPUT(ctypes.Structure):
+    _fields_ = [("dx", ctypes.c_int32), ("dy", ctypes.c_int32),
+                ("mouseData", ctypes.c_uint32), ("dwFlags", ctypes.c_uint32),
+                ("time", ctypes.c_uint32), ("dwExtraInfo", ULONG_PTR)]
+
+
+class _HARDWAREINPUT(ctypes.Structure):
+    _fields_ = [("uMsg", ctypes.c_uint32), ("wParamL", ctypes.c_uint16),
+                ("wParamH", ctypes.c_uint16)]
+
+
+class _INPUTUNION(ctypes.Union):
+    _fields_ = [("ki", _KEYBDINPUT), ("mi", _MOUSEINPUT), ("hi", _HARDWAREINPUT)]
+
+
+class INPUT(ctypes.Structure):
+    _anonymous_ = ("u",)
+    _fields_ = [("type", ctypes.c_uint32), ("u", _INPUTUNION)]
+
+
+class _POINT(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_int32), ("y", ctypes.c_int32)]
+
+
+class _MSG(ctypes.Structure):
+    _fields_ = [("hWnd", ctypes.c_void_p), ("message", ctypes.c_uint32),
+                ("wParam", ULONG_PTR), ("lParam", ULONG_PTR),
+                ("time", ctypes.c_uint32), ("pt", _POINT)]
+
+
+class _Win32:
+    """
+    薄薄一层 Win32 封装：所有 ctypes 调用集中在这里，测试时整个替换掉即可。
+    （对应 macOS 侧的 _Framework，但不做框架匹配，Windows 只有一套 API。）
+    """
+
+    def __init__(self):
+        self.user32 = None
+        self.kernel32 = None
+        self.shcore = None
+        self._hotkey_id = 0
+
+    # ---- 初始化
+
+    def load(self) -> bool:
+        if self.user32 is not None:
+            return True
+        if not IS_WIN:
+            return False
+        try:
+            self.user32 = ctypes.WinDLL("user32", use_last_error=True)
+            self.kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        except (OSError, AttributeError):
+            self.user32 = self.kernel32 = None
+            return False
+        try:
+            self.shcore = ctypes.WinDLL("shcore")
+        except (OSError, AttributeError):
+            self.shcore = None
+        self._declare()
+        return True
+
+    def _declare(self) -> None:
+        u, k = self.user32, self.kernel32
+        u.SendInput.argtypes = [ctypes.c_uint32, ctypes.POINTER(INPUT), ctypes.c_int]
+        u.SendInput.restype = ctypes.c_uint32
+        u.GetAsyncKeyState.argtypes = [ctypes.c_int]
+        u.GetAsyncKeyState.restype = ctypes.c_int16
+        u.SetCursorPos.argtypes = [ctypes.c_int, ctypes.c_int]
+        u.SetCursorPos.restype = ctypes.c_bool
+        u.RegisterHotKey.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_uint32, ctypes.c_uint32]
+        u.RegisterHotKey.restype = ctypes.c_bool
+        u.UnregisterHotKey.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        u.UnregisterHotKey.restype = ctypes.c_bool
+        u.PeekMessageW.argtypes = [ctypes.POINTER(_MSG), ctypes.c_void_p,
+                                   ctypes.c_uint32, ctypes.c_uint32, ctypes.c_uint32]
+        u.PeekMessageW.restype = ctypes.c_bool
+        u.OpenClipboard.argtypes = [ctypes.c_void_p]
+        u.OpenClipboard.restype = ctypes.c_bool
+        u.CloseClipboard.argtypes = []
+        u.CloseClipboard.restype = ctypes.c_bool
+        u.EmptyClipboard.argtypes = []
+        u.EmptyClipboard.restype = ctypes.c_bool
+        u.GetClipboardData.argtypes = [ctypes.c_uint32]
+        u.GetClipboardData.restype = ctypes.c_void_p
+        u.SetClipboardData.argtypes = [ctypes.c_uint32, ctypes.c_void_p]
+        u.SetClipboardData.restype = ctypes.c_void_p
+        u.SetProcessDPIAware.argtypes = []
+        u.SetProcessDPIAware.restype = ctypes.c_bool
+        k.GlobalAlloc.argtypes = [ctypes.c_uint32, ctypes.c_size_t]
+        k.GlobalAlloc.restype = ctypes.c_void_p
+        k.GlobalLock.argtypes = [ctypes.c_void_p]
+        k.GlobalLock.restype = ctypes.c_void_p
+        k.GlobalUnlock.argtypes = [ctypes.c_void_p]
+        k.GlobalUnlock.restype = ctypes.c_bool
+        k.GlobalFree.argtypes = [ctypes.c_void_p]
+        k.GlobalFree.restype = ctypes.c_void_p
+
+    # ---- 键盘注入
+
+    def _key_input(self, vk: int = 0, scan: int = 0, flags: int = 0) -> INPUT:
+        item = INPUT(type=INPUT_KEYBOARD)
+        item.ki = _KEYBDINPUT(wVk=vk, wScan=scan, dwFlags=flags, time=0, dwExtraInfo=0)
+        return item
+
+    def send(self, inputs: list) -> int:
+        """一次 SendInput 送出多个事件（保持顺序、减少系统调用）。"""
+        if not inputs or not self.load():
+            return 0
+        array = (INPUT * len(inputs))(*inputs)
+        return int(self.user32.SendInput(len(inputs), array, ctypes.sizeof(INPUT)))
+
+    def send_unicode(self, text: str) -> int:
+        """
+        逐字注入 Unicode。
+
+        KEYEVENTF_UNICODE 直接送 UTF-16 码元，和键盘布局、输入法都无关，
+        中文/emoji 都能原样进到输入框；非 BMP 字符（emoji）按代理对拆成两个码元。
+        """
+        events = []
+        for ch in text:
+            units = ch.encode("utf-16-le")
+            for i in range(0, len(units), 2):
+                unit = int.from_bytes(units[i:i + 2], "little")
+                events.append(self._key_input(scan=unit, flags=KEYEVENTF_UNICODE))
+                events.append(self._key_input(scan=unit, flags=KEYEVENTF_UNICODE | KEYEVENTF_KEYUP))
+        return self.send(events)
+
+    def send_key(self, vk: int, shift: bool = False) -> int:
+        events = []
+        if shift:
+            events.append(self._key_input(vk=VK_SHIFT))
+        events.append(self._key_input(vk=vk))
+        events.append(self._key_input(vk=vk, flags=KEYEVENTF_KEYUP))
+        if shift:
+            events.append(self._key_input(vk=VK_SHIFT, flags=KEYEVENTF_KEYUP))
+        return self.send(events)
+
+    def reset_modifiers(self) -> None:
+        """把常见修饰键各松一次，避免残留「按住」状态。"""
+        events = []
+        for vk in (VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN):
+            events.append(self._key_input(vk=vk, flags=KEYEVENTF_KEYUP))
+        self.send(events)
+
+    def is_pressed(self, vk: int) -> bool:
+        if not self.load():
+            return False
+        return bool(self.user32.GetAsyncKeyState(vk) & 0x8000)
+
+    # ---- 鼠标
+
+    def click(self, x: int, y: int) -> None:
+        if not self.load():
+            return
+        self.user32.SetCursorPos(int(x), int(y))
+        time.sleep(0.05)
+        down = INPUT(type=INPUT_MOUSE)
+        down.mi = _MOUSEINPUT(dwFlags=MOUSEEVENTF_LEFTDOWN)
+        up = INPUT(type=INPUT_MOUSE)
+        up.mi = _MOUSEINPUT(dwFlags=MOUSEEVENTF_LEFTUP)
+        self.send([down, up])
+
+    # ---- 剪贴板
+
+    def _open(self, tries: int = 12) -> bool:
+        for _ in range(tries):
+            if self.user32.OpenClipboard(None):
+                return True
+            time.sleep(0.02)
+        return False
+
+    def read_clipboard(self) -> str:
+        if not self.load() or not self._open():
+            return ""
+        try:
+            handle = self.user32.GetClipboardData(CF_UNICODETEXT)
+            if not handle:
+                return ""
+            ptr = self.kernel32.GlobalLock(handle)
+            if not ptr:
+                return ""
+            try:
+                return ctypes.cast(ptr, ctypes.c_wchar_p).value or ""
+            finally:
+                self.kernel32.GlobalUnlock(handle)
+        finally:
+            self.user32.CloseClipboard()
+
+    def write_clipboard(self, text: str) -> bool:
+        if not self.load():
+            return False
+        data = text.encode("utf-16-le") + b"\x00\x00"
+        handle = self.kernel32.GlobalAlloc(GMEM_MOVEABLE, len(data))
+        if not handle:
+            return False
+        ptr = self.kernel32.GlobalLock(handle)
+        if not ptr:
+            self.kernel32.GlobalFree(handle)
+            return False
+        ctypes.memmove(ptr, data, len(data))
+        self.kernel32.GlobalUnlock(handle)
+        if not self._open():
+            self.kernel32.GlobalFree(handle)
+            return False
+        try:
+            self.user32.EmptyClipboard()
+            # SetClipboardData 成功后内存所有权归系统，不能再 GlobalFree
+            return bool(self.user32.SetClipboardData(CF_UNICODETEXT, handle))
+        finally:
+            self.user32.CloseClipboard()
+
+    # ---- 快捷键
+
+    def register_hotkey(self, hotkey_id: int, mods: int, vk: int) -> bool:
+        if not self.load():
+            return False
+        return bool(self.user32.RegisterHotKey(None, hotkey_id, mods | MOD_NOREPEAT, vk))
+
+    def unregister_hotkey(self, hotkey_id: int) -> bool:
+        if not self.load():
+            return False
+        return bool(self.user32.UnregisterHotKey(None, hotkey_id))
+
+    def pump(self, seconds: float) -> int:
+        """
+        在给定时长里跑消息泵，返回收到的 WM_HOTKEY 次数。
+
+        没有窗口也必须跑消息泵：RegisterHotKey(None, ...) 是把
+        WM_HOTKEY 投递到「当前线程的消息队列」。
+        """
+        if not self.load():
+            time.sleep(max(0.0, seconds))
+            return 0
+        hits = 0
+        deadline = time.monotonic() + max(0.0, seconds)
+        msg = _MSG()
+        while True:
+            while self.user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, PM_REMOVE):
+                if msg.message == WM_HOTKEY:
+                    hits += 1
+            if time.monotonic() >= deadline:
+                return hits
+            time.sleep(0.01)
+
+    # ---- 杂项
+
+    def dpi_aware(self) -> None:
+        """让 --click 的坐标按物理像素解释（避免 Retina/缩放下点歪）。"""
+        if not self.load():
+            return
+        try:
+            if self.shcore is not None:
+                self.shcore.SetProcessDpiAwareness(2)
+                return
+        except Exception:
+            pass
+        try:
+            self.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
+
+_winapi = _Win32()
+
+
+def win_is_accessibility_trusted() -> bool | None:
+    """Windows 没有「辅助功能」开关，直接返回已就绪。"""
+    return True
+
+
+def win_read_clipboard() -> str:
+    return _winapi.read_clipboard()
+
+
+def win_write_clipboard(text: str) -> bool:
+    return _winapi.write_clipboard(text)
+
+
+def win_click_at(x: int, y: int) -> None:
+    _winapi.dpi_aware()
+    _winapi.click(x, y)
+
+
+# macOS 的 keycode/flags 到 Windows 虚拟键的映射（plan_tokens 产出的 token 共用一套）
+WIN_KEY_MAP = {
+    KEY_RETURN: VK_RETURN,
+    KEY_TAB: VK_TAB,
+    KEY_ESC: VK_ESCAPE,
+}
+
+
+class WinTyper:
+    """Windows 逐字输入（SendInput）或一键粘贴（Ctrl+V）。"""
+
+    def __init__(self, speed: float = 25.0, newline: str = "shift-enter",
+                 jitter: bool = True, esc_abort: bool = True,
+                 switch_layout: bool = True, pump=None):
+        self.speed = speed
+        self.newline = newline
+        self.jitter = jitter
+        self.esc_abort = esc_abort
+        self.switch_layout = switch_layout      # Windows 不需要切输入法，保留参数兼容
+        self._pump = pump
+
+    def _wait(self, seconds: float) -> None:
+        if seconds <= 0:
+            return
+        if self._pump is not None:
+            self._pump(seconds)
+        else:
+            time.sleep(seconds)
+
+    def reset_modifiers(self) -> None:
+        _winapi.reset_modifiers()
+
+    def esc_pressed(self) -> bool:
+        return bool(self.esc_abort and _winapi.is_pressed(VK_ESCAPE))
+
+    def type_text(self, text: str, dry_run: bool = False) -> bool:
+        tokens = plan_tokens(text, self.newline)
+        if dry_run:
+            print_plan(tokens)
+            return True
+        if not tokens:
+            return True
+        _winapi.reset_modifiers()
+        base = 1.0 / self.speed if self.speed > 0 else 0.0
+        for i, tok in enumerate(tokens):
+            if self.esc_pressed():
+                sys.stdout.write("\n已按 Esc，中止输入。\n")
+                sys.stdout.flush()
+                return False
+            if tok[0] == "text":
+                _winapi.send_unicode(tok[1])
+            else:
+                vk = WIN_KEY_MAP.get(tok[1])
+                if vk is None:
+                    continue
+                _winapi.send_key(vk, shift=bool(tok[2] & FLAG_SHIFT))
+            if base:
+                delay = base
+                if self.jitter:
+                    delay *= random.uniform(0.65, 1.35)
+                    if i and i % 50 == 0:
+                        delay += random.uniform(0.05, 0.15)
+                self._wait(delay)
+        return True
+
+    def paste_text(self, text: str, restore_clipboard: bool = True) -> bool:
+        original = _winapi.read_clipboard() if restore_clipboard else ""
+        if not _winapi.write_clipboard(text):
+            print("写入剪贴板失败。", file=sys.stderr)
+            return False
+        self._wait(0.15)
+        _winapi.send_key(VK_V)          # Ctrl+V：shift=False
+        self._wait(0.35)
+        if restore_clipboard:
+            _winapi.write_clipboard(original)
+        return True
+
+
+class WinHotkeyTap:
+    """
+    Windows 全局快捷键（RegisterHotKey）。
+
+    只有在「待输入」状态下才注册快捷键：注册期间该组合会被系统独吞，
+    不注册就完全不影响其它程序 —— 对应 macOS 版的「未武装则放行」。
+    """
+
+    _next_id = 0xB100
+
+    def __init__(self, verbose: bool = True, hotkey: str = DEFAULT_WIN_HOTKEY):
+        if hotkey not in WIN_HOTKEYS:
+            raise ValueError(f"未知快捷键：{hotkey}")
+        self.verbose = verbose
+        self.hotkey = hotkey
+        self.label, self.mods, self.vk = WIN_HOTKEYS[hotkey]
+        WinHotkeyTap._next_id += 1
+        self.hotkey_id = WinHotkeyTap._next_id
+        self.available = False
+        self.busy = False
+        self.triggered = False
+        self._armed = False
+        self._registered = False
+        self._disabled = False
+
+    # ---- 武装状态：变化时注册/注销，做到「不待命就完全不影响系统快捷键」
+
+    @property
+    def armed(self) -> bool:
+        return self._armed
+
+    @armed.setter
+    def armed(self, value: bool) -> None:
+        value = bool(value)
+        if value == self._armed:
+            return
+        self._armed = value
+        if not value:
+            self._unregister()
+        elif not self._disabled:
+            if not self._register():
+                self._disabled = True
+                if self.verbose:
+                    print(f"⚠️ 无法注册快捷键 {self.label}（可能已被别的程序占用），"
+                          "之后不会再拦截它")
+
+    def _register(self) -> bool:
+        if self._registered:
+            return True
+        self._registered = _winapi.register_hotkey(self.hotkey_id, self.mods, self.vk)
+        return self._registered
+
+    def _unregister(self) -> None:
+        if self._registered:
+            _winapi.unregister_hotkey(self.hotkey_id)
+            self._registered = False
+
+    # ---- 生命周期
+
+    def start(self) -> bool:
+        """探测能否注册（临时注册一次再注销），失败则让调用方退回倒计时。"""
+        if not _winapi.load():
+            return False
+        ok = _winapi.register_hotkey(self.hotkey_id, self.mods, self.vk)
+        if ok:
+            _winapi.unregister_hotkey(self.hotkey_id)
+        self.available = ok
+        return ok
+
+    def pump(self, seconds: float) -> bool:
+        hits = _winapi.pump(seconds)
+        if hits and self._armed and not self.busy and not self._disabled:
+            self.triggered = True
+        return self.triggered
+
+    def stop(self) -> None:
+        self._armed = False
+        self._unregister()
+
+
+def selftest_windows() -> int:
+    """Windows 环境自检。"""
+    ok = True
+    cb = read_clipboard()
+    print(f"剪贴板读取    : ✓ （当前 {len(cb)} 字符）")
+
+    if not _winapi.load():
+        print("Win32 API     : ✗ 无法加载 user32/kernel32")
+        return 1
+    print("Win32 API     : ✓ SendInput / 剪贴板 / RegisterHotKey 已就绪")
+
+    tap = WinHotkeyTap(verbose=False)
+    if tap.start():
+        print(f"快捷键触发器  : ✓ 可注册（按 {tap.label} 触发输入；不待命时不占用）")
+    else:
+        print(f"快捷键触发器  : ✗ {tap.label} 注册失败（已被别的程序占用？），"
+              "将自动退回倒计时方式")
+        ok = False
+
+    print("输入法        : 无需切换（KEYEVENTF_UNICODE 注入，中文/emoji 直接进输入框）")
+
+    if DEFAULT_AUTO_PASTE_CHARS:
+        print(f"自动粘贴阈值  : {DEFAULT_AUTO_PASTE_CHARS} 字（超过则改用粘贴）")
+    else:
+        print("输入方式      : 逐字输入（默认，不碰剪贴板；禁用粘贴的输入框也能用）")
+
+    sample = "第一行\n第二行\tTab"
+    tokens = plan_tokens(sample, "shift-enter")
+    print(f"按键计划      : {len(tokens)} 个动作，示例 {sample!r}")
+    if tokens[0] != ("text", "第"):
+        print("✗ 按键计划异常")
+        ok = False
+    est = estimate_seconds(sample, "shift-enter", 25)
+    print(f"耗时估计      : 约 {est:.2f} 秒（2 行示例，25 字/秒）")
+    print("结论          :", "环境就绪，可以开始使用 ✓" if ok else "请先处理上面标记 ✗ 的项")
+    return 0 if ok else 2
+
+
+# ---- 平台分派：命令行/流程代码只认这两个名字
+
+if IS_WIN:
+    Typer = WinTyper
+    HotkeyTap = WinHotkeyTap
+    read_clipboard = win_read_clipboard
+    write_clipboard = win_write_clipboard
+    click_at = win_click_at
+    is_accessibility_trusted = win_is_accessibility_trusted
+
+
 # ---------------------------------------------------------------- 命令行
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="autotype.py",
         formatter_class=argparse.RawDescriptionHelpFormatter,
-        description="macOS 自动打字机：把你复制的文本逐字输入到当前焦点处的输入框（按 ⌃⌥⌘N 开始）。",
+        description=(f"{'macOS' if IS_MAC else 'Windows'} 自动打字机：把你复制的文本逐字"
+                     f"输入到当前焦点处的输入框（按 {DEFAULT_LABEL} 开始）。"),
         epilog=(
             "示例:\n"
-            "  python3 autotype.py                       监听剪贴板，复制后按 ⌃⌥⌘N 输入\n"
+            f"  {RUN_HINT:<42}监听剪贴板，复制后按 {DEFAULT_LABEL} 输入\n"
             "  python3 autotype.py --text '你好'          直接输入指定文本\n"
             "  python3 autotype.py --file note.txt       输入文件内容\n"
             "  python3 autotype.py --trigger delay       老行为：倒计时后自动输入\n"
@@ -863,7 +1434,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--text", help="直接指定要输入的文本（不进入剪贴板监听模式）")
     p.add_argument("--file", help="从文件读取要输入的文本；用 - 表示从标准输入读取")
     p.add_argument("--method", choices=("type", "paste"), default="type",
-                   help="type=逐字敲（默认，不碰剪贴板，禁粘贴的输入框也能用）；paste=⌘V 粘贴（快，但可能被网站拦）")
+                   help=f"type=逐字敲（默认，不碰剪贴板，禁粘贴的输入框也能用）；"
+                        f"paste={PASTE_LABEL} 粘贴（快，但可能被网站拦）")
     p.add_argument("--auto-paste-chars", type=int, default=DEFAULT_AUTO_PASTE_CHARS,
                    metavar="N",
                    help="文本达到 N 个字符时自动改用粘贴（默认 0 = 关闭，始终逐字输入）")
@@ -897,7 +1469,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="逐字打字时不要临时切换到英文键盘布局（中文输入法下可能丢字）")
     p.add_argument("--dry-run", action="store_true", help="只打印按键计划，不真正输入")
     p.add_argument("--selftest", action="store_true", help="检查环境、剪贴板与辅助功能权限")
-    p.add_argument("--version", action="version", version="autotype.py 1.5")
+    p.add_argument("--version", action="version", version="autotype.py 1.6")
     return p
 
 
@@ -973,7 +1545,7 @@ def inject_text(text: str, args, typer: Typer, tap: "HotkeyTap | None" = None) -
 
 
 def await_trigger(args, tap: "HotkeyTap | None") -> None:
-    """等待开始信号：快捷键（默认 ⌃⌥⌘N）/ 倒计时 / 立即。"""
+    """等待开始信号：快捷键（默认见 DEFAULT_LABEL）/ 倒计时 / 立即。"""
     if args.dry_run or args.trigger == "now":
         return
     if args.trigger == "hotkey" and tap is not None and tap.available:
@@ -1076,8 +1648,10 @@ def selftest() -> int:
     print("== autotype.py 自检 ==")
     ok = True
     print(f"平台          : {sys.platform} / {sys.version.split()[0]}")
-    if sys.platform != "darwin":
-        print("✗ 只支持 macOS")
+    if IS_WIN:
+        return selftest_windows()
+    if not IS_MAC:
+        print("✗ 只支持 macOS 与 Windows")
         return 1
 
     cb = read_clipboard()
@@ -1154,7 +1728,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.trigger == "hotkey" and not args.dry_run:    # 演练模式不抢快捷键
         tap = HotkeyTap(hotkey=args.hotkey)
         if not tap.start():
-            print(f"⚠️ 无法监听 {HOTKEY_LABELS[args.hotkey]}（辅助功能权限不足？），自动改用倒计时方式")
+            hint = "快捷键被别的程序占用？" if IS_WIN else "辅助功能权限不足？"
+            print(f"⚠️ 无法监听 {HOTKEY_LABELS[args.hotkey]}（{hint}），自动改用倒计时方式")
             tap = None
             args.trigger = "delay"
 

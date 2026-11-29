@@ -1,11 +1,12 @@
 # 自动打字机 autotyper
 
-> 复制一段文字 → 点进任意输入框 → 按 `⌃⌥⌘N`，文字自己打进去。
+> 复制一段文字 → 点进任意输入框 → 按一下快捷键，文字自己打进去。
+> macOS `⌃⌥⌘N` ｜ Windows `Ctrl+Alt+Shift+N`
 
-一个 macOS 小工具：把你复制到剪贴板的内容，自动「打」到当前光标所在的输入框里——
-网页表单、聊天框、文档、笔记软件都行。
+把剪贴板里的内容，自动「打」到当前光标所在的输入框里——网页表单、聊天框、文档、
+笔记软件都行。macOS 与 Windows 都能用，同一个脚本，无需任何第三方依赖。
 
-![platform](https://img.shields.io/badge/platform-macOS-lightgrey)
+![platform](https://img.shields.io/badge/platform-macOS%20%7C%20Windows-lightgrey)
 ![python](https://img.shields.io/badge/python-3.9%2B-blue)
 ![dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
 
@@ -25,7 +26,7 @@
 ## 特点
 
 - **一键开始，不用抢时间**
-  复制之后脚本只是「待命」，等你把光标点进目标输入框、按下 `⌃⌥⌘N` 才真正开始，
+  复制之后脚本只是「待命」，等你把光标点进目标输入框、按下快捷键才真正开始，
   不会出现「倒计时结束但我还没点好」的尴尬。
 
 - **逐字输入，不碰剪贴板**
@@ -33,24 +34,39 @@
   所以**即使网站禁止粘贴也能用**（很多答题系统、在线考试、银行/政务表单都会拦粘贴）。
 
 - **不打扰你日常使用**
-  `⌃⌥⌘N` 这组快捷键 macOS 和常见软件都没占用，平时 `⌘V` 粘贴、`⌘C`
-  复制完全不受影响；输入结束监听立刻解除。
+  快捷键平时几乎没人占用，`⌘V`/`Ctrl+V` 粘贴、`⌘C`/`Ctrl+C` 复制完全不受影响；
+  输入结束监听立刻解除。Windows 更彻底——**不待命时根本不注册**这个快捷键。
 
 - **中文、emoji 都不乱码**
-  检测到中文输入法时会临时切到英文键盘布局，打完自动切回来，不会打成一串拼音。
+  macOS 检测到中文输入法时临时切到英文键盘布局，打完切回来；
+  Windows 直接注入 Unicode 码元，与输入法无关。
 
 - **随时可以中止**
   打到一半发现不对，按 `Esc` 立即停下。
 
 - **零依赖**
-  只用 macOS 自带能力，不需要 `pip install` 任何东西。
+  只用系统自带能力（macOS 的 CoreGraphics / Windows 的 user32），不需要 `pip install` 任何东西。
+
+## 两个平台的差异
+
+| | macOS | Windows |
+|---|---|---|
+| 默认快捷键 | `⌃⌥⌘N` | `Ctrl+Alt+Shift+N` |
+| 逐字输入靠什么 | CoreGraphics 合成 Unicode 键盘事件 | `SendInput` + `KEYEVENTF_UNICODE` |
+| 快捷键怎么监听 | 全局事件监听（未待命时放行） | `RegisterHotKey`（未待命时不注册） |
+| 中文输入法 | 打字时临时切 ABC，打完还原 | 不需要切换 |
+| 额外授权 | 需要「辅助功能」权限 | 不需要 |
+| 启动方式 | `python3 autotype.py` 或双击 `.command` | `python autotype.py` 或双击 `.bat` |
 
 ## 快速开始
 
 ### 1. 准备
 
-- macOS 12 或更新版本
-- Python 3（系统自带即可；终端里输入 `python3 --version` 能看到版本号就行）
+- **macOS**：macOS 12 或更新版本；Python 3（系统自带即可）
+- **Windows**：Windows 10 / 11；Python 3.9 或更新版本
+  （[python.org 下载](https://www.python.org/downloads/)，安装时勾选 `Add python.exe to PATH`）
+
+终端里输入 `python3 --version`（Windows：`python --version`）能看到版本号即可。
 
 ### 2. 下载
 
@@ -61,32 +77,38 @@ cd autotyper
 
 （也可以点页面右上角 `Code` → `Download ZIP`，解压后进入文件夹。）
 
-### 3. 授权（只需一次）
+### 3. 授权（仅 macOS 需要）
 
 系统设置 → 隐私与安全性 → **辅助功能** → 打开你用来运行脚本的终端 App
 （Terminal / iTerm / VS Code 等）。
 
 > 没有这一步，macOS 会静默丢弃所有模拟按键，表现为「脚本运行了但什么都没输入」。
+> Windows 不需要任何授权，直接跳到下一步。
 
 ### 4. 启动
 
 ~~~bash
+# macOS
 python3 autotype.py
+# Windows
+python autotype.py
 ~~~
 
-或者直接**双击** `start-autotype.command`。
+或者直接双击启动器：macOS 双击 `start-autotype.command`，Windows 双击 `start-autotype.bat`。
 
 ### 5. 使用
 
-1. 复制一段文字（`⌘C`）
+1. 复制一段文字（macOS `⌘C` / Windows `Ctrl+C`）
 2. 用鼠标点进要输入的输入框
-3. 按 `⌃⌥⌘N` —— 文字自己打进去
+3. 按快捷键（macOS `⌃⌥⌘N` / Windows `Ctrl+Alt+Shift+N`）—— 文字自己打进去
 
 想退出：终端里按 `Ctrl+C`。
 
 ## 操作指南
 
 ### 常用场景
+
+下表以 macOS 的 `python3` 为例，Windows 把 `python3` 换成 `python` 即可。
 
 | 我想…… | 命令 |
 |---|---|
@@ -103,7 +125,7 @@ python3 autotype.py
 
 ### 换一个快捷键
 
-默认 `⌃⌥⌘N`。想换：
+macOS 默认 `⌃⌥⌘N`：
 
 ~~~bash
 python3 autotype.py --hotkey cmd-opt-n     # ⌘⌥N
@@ -111,51 +133,60 @@ python3 autotype.py --hotkey cmd-shift-v   # ⌘⇧V
 python3 autotype.py --hotkey cmd-v         # ⌘V（不建议，会和粘贴抢）
 ~~~
 
+Windows 默认 `Ctrl+Alt+Shift+N`：
+
+~~~bat
+python autotype.py --hotkey ctrl-alt-n     # Ctrl+Alt+N（更顺手，偶尔会撞其它软件）
+python autotype.py --hotkey ctrl-alt-shift-n
+~~~
+
 ### 参数速查
 
 | 参数 | 默认 | 说明 |
 |---|---|---|
-| `--hotkey` | `ctrl-opt-cmd-n` | 开始输入的快捷键 |
+| `--hotkey` | macOS `ctrl-opt-cmd-n`<br>Windows `ctrl-alt-shift-n` | 开始输入的快捷键 |
 | `--trigger` | `hotkey` | 开始方式：快捷键 / 倒计时 / 立刻 |
 | `--delay` | `3` | 倒计时秒数（仅 `--trigger delay`） |
 | `--method` | `type` | `type` 逐字输入 / `paste` 粘贴 |
+| `--auto-paste-chars` | `0`（关闭） | 文本超过 N 字时自动改用粘贴 |
 | `--speed` | `25` | 打字速度（字/秒） |
 | `--newline` | `shift-enter` | 换行方式：`shift-enter`/`enter`/`space`/`skip` |
 | `--text` / `--file` | — | 直接指定文字 / 从文件读 |
 | `--click` | — | 输入前先点击 `X,Y` |
 | `--dry-run` | 关 | 只演练，不动键盘 |
 
-完整参数见 `python3 autotype.py --help`。
+完整参数见 `python3 autotype.py --help`（Windows：`python autotype.py --help`）。
 
 ## 常见问题
 
 **Q：按了快捷键，什么都没发生？**
 
-先检查两件事：终端 App 有没有拿到「辅助功能」权限（见上文第 3 步，权限变更后要重启终端）；
-以及光标确实在输入框里——脚本只会把文字发给当前获得焦点的窗口。
+macOS 先检查终端 App 有没有拿到「辅助功能」权限（见上文第 3 步，权限变更后要重启终端）；
+Windows 检查目标窗口是不是「以管理员身份运行」的（见下面那条）。
+两个平台都要确认光标确实在输入框里——脚本只会把文字发给当前获得焦点的窗口。
 
 另外可以运行自检：
 
 ~~~bash
-python3 autotype.py --selftest
+python3 autotype.py --selftest    # Windows: python autotype.py --selftest
 ~~~
 
-它会把权限、剪贴板、快捷键监听、输入法状态逐项列出来。
+它会把权限、剪贴板、快捷键、输入方式逐项列出来。
 
 **Q：网站禁止粘贴，还能用吗？**
 
 能，而且**默认就是能用的**。脚本是模拟键盘一个字一个字敲进去，不是粘贴，
 所以「禁用粘贴」的检测抓不到它。
 
-**Q：为什么不用 ⌘V 触发？**
+**Q：为什么不用 ⌘V / Ctrl+V 触发？**
 
-`⌘V` 是你最常用的粘贴，脚本待命时会把它截走，误触风险太高。
-`⌃⌥⌘N` 平时几乎没人用，不会冲突。
+那是你最常用的粘贴，脚本待命时会把它截走，误触风险太高。
+macOS 用 `⌃⌥⌘N`（避开 Finder 的 `⌥⌘N`），Windows 用 `Ctrl+Alt+Shift+N`（避开了系统热键）。
 
 **Q：中文被打成拼音了？**
 
-说明输入法切换没生效。确认系统设置里启用了 `ABC` 或 `US` 键盘布局；
-或者改用 `--method paste`。
+macOS：确认系统设置里启用了 `ABC` 或 `US` 键盘布局；或者改用 `--method paste`。
+Windows 不会出现这个问题（Unicode 注入与输入法无关）。
 
 **Q：几百字要打十几秒，太慢？**
 
@@ -167,9 +198,21 @@ python3 autotype.py --selftest
 单行输入框里回车等于提交，改用 `--newline space`（换行变空格）。
 脚本默认还会去掉复制内容末尾多余的换行，减少误发。
 
+**Q：Windows 上 Ctrl+Alt+Shift+N 被别的软件占了？**
+
+终端会提示注册失败并自动退回倒计时方式。改用 `--hotkey ctrl-alt-n`，
+或者干脆 `--trigger delay --delay 3`（老式倒计时）。
+
+**Q：Windows 上给「以管理员身份运行」的程序输入没反应？**
+
+这是 Windows 的 UIPI 限制：普通权限的进程不能给高权限窗口注入按键。
+解决方法是让脚本也用管理员权限运行（右键终端 → 以管理员身份运行），
+或者目标程序不要用管理员权限启动。
+
 **Q：密码框里没反应？**
 
-macOS 对密码框启用「安全输入」，禁止一切模拟按键——这是系统级安全设计，任何工具都绕不过，请手动输入。
+macOS 对密码框启用「安全输入」禁止一切模拟按键；Windows 的部分安全控件同样会拦截。
+这是系统级安全设计，任何工具都绕不过，请手动输入。
 
 **Q：会不会读取我的隐私数据？**
 
@@ -177,13 +220,22 @@ macOS 对密码框启用「安全输入」，禁止一切模拟按键——这�
 
 ## 兼容性与限制
 
-- 仅支持 **macOS**（使用系统级键盘事件与输入法接口）
-- 需要**辅助功能**权限；没授权时会静默失败（所以请先跑自检）
+- 支持 **macOS 12+** 与 **Windows 10/11**
+- macOS 需要**辅助功能**权限，没授权会静默失败（所以请先跑自检）
+- Windows 下不能给管理员权限的窗口输入（UIPI 限制）
 - 密码框等「安全输入」场景无法输入
 - 文字只会进入**当前焦点**窗口，输入前请确认光标位置
-- 输入期间会临时切换输入法，结束后自动还原
+- macOS 输入期间会临时切换输入法，结束后自动还原
 
 ---
 
 想修改或自己跑测试，代码和测试都在本仓库：
-`autotype.py`（主脚本）、`tests/`（单元测试与真实按键端到端测试）。
+
+| 文件 | 说明 |
+|---|---|
+| `autotype.py` | 主脚本（macOS + Windows 双后端） |
+| `start-autotype.command` / `start-autotype.bat` | 双击启动（macOS / Windows） |
+| `tests/test_autotype.py` | 纯逻辑单元测试（跨平台） |
+| `tests/test_windows.py` | Windows 后端测试（假 Win32 层，任意平台可跑） |
+| `tests/test_watch_integration.py` | 剪贴板监听集成测试 |
+| `tests/e2e_mac.py` | macOS 真实按键端到端测试 |
