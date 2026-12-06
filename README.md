@@ -256,7 +256,7 @@ python -m unittest discover -s tests -v
 py -m unittest discover -s tests -v
 ~~~
 
-预期结果：**78 项全部通过**（Windows 上另有 16 项 macOS 专属用例自动跳过）。其中
+预期结果：**80 项全部通过**（Windows 上另有 16 项 macOS 专属用例自动跳过）。其中
 
 - `tests/test_windows.py` 用「假 Win32 层」记录该发哪些按键，所以**在 macOS 上也能跑**，
   不需要真的动键盘
@@ -299,6 +299,13 @@ set PATH=%LOCALAPPDATA%\Programs\Python\Python314;%LOCALAPPDATA%\Programs\Python
 
 `start-autotype.bat` 已经改成「真的试着运行一次 Python」来判断可用性，
 遇到 Store 占位符会自动改试 `py`，两个都不行时才会报错并打印上面这份指引。
+
+### `--dry-run` 里 emoji 显示成问号
+
+不是注入坏了，是当前终端编码（简体中文 Windows 的 GBK/936）根本表示不了 emoji。
+v1.6.3 起这一类字符改用转义显示：`😀` 会打印成 `\U0001f600`，
+换行符在 GBK 下显示为 `\n`（UTF-8 终端仍是 `⏎`）。
+**真正注入的内容一个字符都不会变**，用假 {BTSendInput}` 抓到的是完整的代理对。
 
 ### 从记事本另存的 txt 读不进来
 

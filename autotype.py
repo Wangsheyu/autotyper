@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-autotype.py —— 自动打字机（v1.6.2，macOS + Windows）
+autotype.py —— 自动打字机（v1.6.3，macOS + Windows）
 
 把「你复制到剪贴板的文本」输入到当前获得焦点的输入框（网页、聊天框、任意 App）。
 
@@ -272,7 +272,7 @@ def print_plan(tokens) -> None:
     print(f"[dry-run] 共 {len(tokens)} 个按键动作：")
     for tok in tokens:
         if tok[0] == "text":
-            print(f"  text {tok[1]!r}")
+            print(f"  text {safe_display(repr(tok[1]))}")
         else:
             print(f"  key  keycode={tok[1]} flags=0x{tok[2]:x}")
 
@@ -284,9 +284,41 @@ def estimate_seconds(text: str, newline: str, speed: float) -> float:
     return len(plan_tokens(text, newline)) / speed * 1.15
 
 
+def stdout_encoding() -> str:
+    """当前标准输出的编码；拿不到时按 UTF-8 处理。"""
+    return getattr(sys.stdout, "encoding", None) or "utf-8"
+
+
+def safe_display(text: str) -> str:
+    """
+    把当前终端编码表示不了的字符换成 Unicode 转义写法（反斜杠 + u/U + 码位）。
+
+    GBK 控制台下 emoji 会被写成 ?，看起来像「内容已经坏了」——但注入本身是好的，
+    只是显示不出来。换成转义写法后，既看得懂又不骗人。
+    """
+    encoding = stdout_encoding()
+    try:
+        text.encode(encoding)
+        return text
+    except (UnicodeEncodeError, LookupError):
+        out = []
+        for ch in text:
+            try:
+                ch.encode(encoding)
+                out.append(ch)
+            except (UnicodeEncodeError, LookupError):
+                out.append(ch.encode("unicode_escape").decode("ascii"))
+        return "".join(out)
+
+
 def preview(text: str, width: int = 32) -> str:
-    """生成一行摘要，用于终端提示。"""
-    flat = text.replace("\n", "⏎")
+    """生成一行摘要，用于终端提示（不在这里转义，交给 safe_display）。"""
+    marker = "⏎"
+    try:
+        marker.encode(stdout_encoding())
+    except (UnicodeEncodeError, LookupError):
+        marker = "\\n"          # GBK 没有 ⏎，退回 \n 的写法
+    flat = text.replace("\n", marker)
     return flat if len(flat) <= width else flat[:width] + "…"
 
 
@@ -881,7 +913,7 @@ class Typer:
         print(f"[dry-run] 共 {len(tokens)} 个按键动作：")
         for tok in tokens:
             if tok[0] == "text":
-                print(f"  text {tok[1]!r}")
+                print(f"  text {safe_display(repr(tok[1]))}")
             else:
                 print(f"  key  keycode={tok[1]} flags=0x{tok[2]:x}")
 
@@ -1511,7 +1543,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="逐字打字时不要临时切换到英文键盘布局（中文输入法下可能丢字）")
     p.add_argument("--dry-run", action="store_true", help="只打印按键计划，不真正输入")
     p.add_argument("--selftest", action="store_true", help="检查环境、剪贴板与辅助功能权限")
-    p.add_argument("--version", action="version", version="autotype.py 1.6.2")
+    p.add_argument("--version", action="version", version="autotype.py 1.6.3")
     return p
 
 
@@ -1606,7 +1638,8 @@ def inject_text(text: str, args, typer: Typer, tap: "HotkeyTap | None" = None) -
     try:
         if method == "paste":
             if args.dry_run:
-                print(f"[dry-run] 将用 {PASTE_LABEL} 粘贴 {len(text)} 个字符：{preview(text, 60)!r}")
+                print(f"[dry-run] 将用 {PASTE_LABEL} 粘贴 {len(text)} 个字符："
+                      f"{safe_display(repr(preview(text, 60)))}")
                 return
             print(f"[paste] 粘贴 {len(text)} 个字符…")
             typer.paste_text(text, restore_clipboard=args.restore_clipboard)
@@ -1666,7 +1699,7 @@ def watch(args, typer: Typer, tap: "HotkeyTap | None") -> int:
         text = clean_text(last, strip=not args.no_strip)
         if text.strip():
             pending = text
-            print(f"已捕获剪贴板内容 {len(text)} 个字符：{preview(text)}")
+            print(f"已捕获剪贴板内容 {len(text)} 个字符：{safe_display(preview(text))}")
 
     try:
         while True:
@@ -1687,7 +1720,7 @@ def watch(args, typer: Typer, tap: "HotkeyTap | None") -> int:
                     else:
                         seen.add(key)
                         pending = text
-                        print(f"已捕获 {len(text)} 个字符：{preview(text)}")
+                        print(f"已捕获 {len(text)} 个字符：{safe_display(preview(text))}")
                         if args.trigger == "hotkey" and tap is not None and tap.available:
                             print(f"  → 把光标点进输入框后按 {tap.label}")
                         sys.stdout.flush()

@@ -137,13 +137,18 @@ class TestTextEncoding(unittest.TestCase):
         self.assertEqual(at.clean_text("a\udcadb\n"), "a?b")
 
     def test_load_text_reads_gbk_file(self):
-        import tempfile, types
-        with tempfile.TemporaryDirectory() as d:
+        # 不用 TemporaryDirectory：它在清理时对目录 chmod/rmtree，
+        # 在受限沙箱里会抛 PermissionError，看着像产品问题其实不是。
+        import shutil, tempfile
+        d = tempfile.mkdtemp()
+        try:
             path = os.path.join(d, "gbk.txt")
             with open(path, "wb") as f:
                 f.write("国标编码的中文".encode("gb18030"))
             args = at.build_parser().parse_args(["--file", path])
             self.assertEqual(at.load_text(args), "国标编码的中文")
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
 
     def test_load_text_reads_stdin_as_utf8(self):
         import io, types
@@ -155,6 +160,35 @@ class TestTextEncoding(unittest.TestCase):
             self.assertEqual(at.load_text(args), "管道里的中文😀")
         finally:
             at.sys.stdin = saved
+
+
+class TestSafeDisplay(unittest.TestCase):
+    """终端编码表示不了的字符要转义显示，别显示成问号。"""
+
+    def _with_encoding(self, encoding, fn):
+        class _Fake:
+            pass
+        fake = _Fake()
+        fake.encoding = encoding
+        saved = at.sys.stdout
+        try:
+            at.sys.stdout = fake
+            return fn()
+        finally:
+            at.sys.stdout = saved
+
+    def test_escapes_when_encoding_cannot_represent(self):
+        def run():
+            self.assertEqual(at.safe_display("中文😀"), "中文\\U0001f600")
+            self.assertEqual(at.safe_display("纯中文abc"), "纯中文abc")
+            self.assertEqual(at.preview("第一行\n第二行"), "第一行\\n第二行")
+        self._with_encoding("gbk", run)
+
+    def test_keeps_text_on_utf8(self):
+        def run():
+            self.assertEqual(at.safe_display("中文😀"), "中文😀")
+            self.assertEqual(at.preview("第一行\n第二行"), "第一行⏎第二行")
+        self._with_encoding("utf-8", run)
 
 
 class TestChooseMethod(unittest.TestCase):
