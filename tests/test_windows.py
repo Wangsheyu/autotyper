@@ -8,6 +8,7 @@ Windows 后端测试。
 import contextlib
 import ctypes
 import io
+import types
 import unittest
 
 import autotype as at
@@ -247,6 +248,23 @@ class TestWinInputStruct(unittest.TestCase):
         vks = [(e.ki.wVk, e.ki.dwFlags) for e in captured]
         self.assertEqual(vks, [(at.VK_CONTROL, 0), (at.VK_V, 0),
                                (at.VK_V, 0x0002), (at.VK_CONTROL, 0x0002)])
+
+    def test_esc_accepts_latched_press(self):
+        """快速轻点 Esc：只剩锁存位 0x0001 时也必须识别。"""
+        w = at._Win32()
+        w.load = lambda: True
+        for state, expect in ((0x8000, True), (0x0001, True), (0x8001, True), (0, False)):
+            w.user32 = types.SimpleNamespace(GetAsyncKeyState=lambda vk, s=state: s)
+            self.assertEqual(w.is_pressed(at.VK_ESCAPE), expect, hex(state))
+
+    def test_send_unicode_drops_lone_surrogates(self):
+        """孤立代理（管道里读到的坏 UTF-8）不能把注入阶段炸掉。"""
+        w = at._Win32()
+        w.load = lambda: True
+        sent = []
+        w.send = lambda items: sent.extend(items) or len(items)
+        w.send_unicode("a\udcadb")                 # 换行前：这里会抛 UnicodeEncodeError
+        self.assertEqual(len(sent), 6)              # 3 个字符 ×（按下 + 松开）
 
     def test_send_rejects_garbage_input(self):
         w = at._Win32()

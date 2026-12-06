@@ -4,7 +4,7 @@ cd /d "%~dp0"
 title autotyper
 
 echo ================================================================
-echo  autotyper v1.6.1 - Windows launcher
+echo  autotyper v1.6.2 - Windows launcher
 echo  copy text  -^>  click the input box  -^>  press Ctrl+Alt+Shift+N
 echo  Ctrl+C quits  ^|  Esc aborts typing
 echo ================================================================

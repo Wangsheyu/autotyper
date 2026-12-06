@@ -151,7 +151,7 @@ python autotype.py --hotkey ctrl-alt-shift-n
 | `--auto-paste-chars` | `0`（关闭） | 文本超过 N 字时自动改用粘贴 |
 | `--speed` | `25` | 打字速度（字/秒） |
 | `--newline` | `shift-enter` | 换行方式：`shift-enter`/`enter`/`space`/`skip` |
-| `--text` / `--file` | — | 直接指定文字 / 从文件读 |
+| `--text` / `--file` | — | 直接指定文字 / 从文件读（自动识别 UTF-8、GBK，剥掉 BOM） |
 | `--click` | — | 输入前先点击 `X,Y` |
 | `--dry-run` | 关 | 只演练，不动键盘 |
 
@@ -256,7 +256,7 @@ python -m unittest discover -s tests -v
 py -m unittest discover -s tests -v
 ~~~
 
-预期结果：**70 项全部通过**。其中
+预期结果：**78 项全部通过**（Windows 上另有 16 项 macOS 专属用例自动跳过）。其中
 
 - `tests/test_windows.py` 用「假 Win32 层」记录该发哪些按键，所以**在 macOS 上也能跑**，
   不需要真的动键盘
@@ -299,6 +299,22 @@ set PATH=%LOCALAPPDATA%\Programs\Python\Python314;%LOCALAPPDATA%\Programs\Python
 
 `start-autotype.bat` 已经改成「真的试着运行一次 Python」来判断可用性，
 遇到 Store 占位符会自动改试 `py`，两个都不行时才会报错并打印上面这份指引。
+
+### 从记事本另存的 txt 读不进来
+
+v1.6.2 起 `--file` 先按 UTF-8 解，失败再按 GB18030（兼容简体中文 ANSI/GBK），
+并自动剥掉记事本写入的 UTF-8 BOM；实在解不了的字节换成 `?` 也不会崩。
+标准输入（`--file -`）同样固定按 UTF-8 解码，不再受控制台代码页影响；
+管道里混进坏字节时，孤立的半个 emoji 会被换成 `?`，而不是打到一半抛异常。
+
+### 写 Windows 端到端测试要知道的两件事
+
+1. **注入的按键是异步投递的**：实测 `SendInput` 之后约 **0.5 秒**目标窗口才成批收到
+   内容。写完立刻读回控件文本会得到空字符串——先「等够时间，且连续几次读到的内容
+   一致」再断言。
+2. **Esc 可能是瞬时点按**：`GetAsyncKeyState` 的 `0x8000` 位只表示「此刻正按住」，
+   合成的快速点按会整个落在两次轮询之间。脚本现在同时看 `0x0001` 锁存位
+   （自上次调用以来按下过），测试里就不必刻意按住 150 毫秒。
 
 ### 输出重定向到文件时崩溃（GBK 代码页）
 

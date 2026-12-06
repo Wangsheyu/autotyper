@@ -5,6 +5,7 @@
 import io
 import os
 import sys
+import os
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 
@@ -101,11 +102,59 @@ class TestCli(unittest.TestCase):
         self.assertIn("[dry-run]", buf.getvalue())
         self.assertEqual(at.read_clipboard(), before)
 
+    def test_negative_numbers_rejected(self):
+        for flag in ("--speed", "--delay"):
+            with self.assertRaises(SystemExit):
+                at.main([flag, "-1", "--dry-run", "--text", "x"])
+        with self.assertRaises(SystemExit):
+            at.main(["--auto-paste-chars", "-1", "--dry-run", "--text", "x"])
+
     def test_help_works(self):
         buf = io.StringIO()
         with redirect_stdout(buf), self.assertRaises(SystemExit):
             at.main(["--help"])
         self.assertIn("自动打字机", buf.getvalue())
+
+
+class TestTextEncoding(unittest.TestCase):
+    """外部文本来源（文件 / 管道）的编码处理。"""
+
+    def test_utf8_and_gbk_and_bom(self):
+        self.assertEqual(at.decode_text_bytes("中文abc".encode("utf-8")), "中文abc")
+        self.assertEqual(at.decode_text_bytes("国标编码的中文".encode("gb18030")),
+                         "国标编码的中文")
+        self.assertEqual(at.decode_text_bytes(b"\xef\xbb\xbf" + "带BOM".encode("utf-8")),
+                         "带BOM")
+
+    def test_undecodable_bytes_do_not_crash(self):
+        out = at.decode_text_bytes(b"\xff\xfe\x00bad")     # 两种编码都解不了
+        self.assertIsInstance(out, str)
+        at.sanitize_text(out)                                  # 且必须能安全注入
+
+    def test_sanitize_removes_lone_surrogates(self):
+        self.assertEqual(at.sanitize_text("a\udcadb"), "a?b")
+        self.assertEqual(at.sanitize_text("正常😀文本"), "正常😀文本")     # emoji 不受影响
+        self.assertEqual(at.clean_text("a\udcadb\n"), "a?b")
+
+    def test_load_text_reads_gbk_file(self):
+        import tempfile, types
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "gbk.txt")
+            with open(path, "wb") as f:
+                f.write("国标编码的中文".encode("gb18030"))
+            args = at.build_parser().parse_args(["--file", path])
+            self.assertEqual(at.load_text(args), "国标编码的中文")
+
+    def test_load_text_reads_stdin_as_utf8(self):
+        import io, types
+        raw = "管道里的中文😀".encode("utf-8")
+        saved = at.sys.stdin
+        try:
+            at.sys.stdin = types.SimpleNamespace(buffer=io.BytesIO(raw))
+            args = at.build_parser().parse_args(["--file", "-"])
+            self.assertEqual(at.load_text(args), "管道里的中文😀")
+        finally:
+            at.sys.stdin = saved
 
 
 class TestChooseMethod(unittest.TestCase):

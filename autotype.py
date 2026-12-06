@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-autotype.py —— 自动打字机（v1.6.1，macOS + Windows）
+autotype.py —— 自动打字机（v1.6.2，macOS + Windows）
 
 把「你复制到剪贴板的文本」输入到当前获得焦点的输入框（网页、聊天框、任意 App）。
 
@@ -208,8 +208,23 @@ def normalize_newlines(text: str) -> str:
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
+def sanitize_text(text: str) -> str:
+    """
+    把孤立代理字符换成 ?。
+
+    Python 字符串里的 emoji 是单个码点（U+1F600），所以凡是落在 D800–DFFF 的
+    一定是「配对失败」的半截代理——通常来自管道里读到的坏 UTF-8（surrogateescape）。
+    这种字符无法编码成 UTF-16，注入阶段会直接抛 UnicodeEncodeError 打到一半崩，
+    所以宁可用 ? 顶上。
+    """
+    if any("\ud800" <= ch <= "\udfff" for ch in text):
+        text = "".join("?" if "\ud800" <= ch <= "\udfff" else ch for ch in text)
+    return text
+
+
 def clean_text(text: str, strip: bool = True) -> str:
-    """清理文本：统一换行；默认去掉结尾多余换行（避免多敲一个回车把消息发出去）。"""
+    """清理文本：统一换行、剔除孤立代理；默认去掉结尾多余换行（避免多敲一个回车把消息发出去）。"""
+    text = sanitize_text(text)
     text = normalize_newlines(text)
     if strip:
         text = text.rstrip("\n ")
@@ -1051,6 +1066,7 @@ class _Win32:
         KEYEVENTF_UNICODE 直接送 UTF-16 码元，和键盘布局、输入法都无关，
         中文/emoji 都能原样进到输入框；非 BMP 字符（emoji）按代理对拆成两个码元。
         """
+        text = sanitize_text(text)      # 孤立代理无法编码成 UTF-16，先换成 ?
         events = []
         for ch in text:
             units = ch.encode("utf-16-le")
@@ -1085,7 +1101,10 @@ class _Win32:
     def is_pressed(self, vk: int) -> bool:
         if not self.load():
             return False
-        return bool(self.user32.GetAsyncKeyState(vk) & 0x8000)
+        state = self.user32.GetAsyncKeyState(vk)
+        # 0x8000 = 此刻正按住；0x0001 = 自上次调用以来按下过。
+        # 只看 0x8000 会漏掉快速轻点（合成点按尤其明显），锁存位补上这个窗口。
+        return bool(state & 0x8000) or bool(state & 0x0001)
 
     # ---- 鼠标
 
@@ -1457,7 +1476,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--method", choices=("type", "paste"), default="type",
                    help=f"type=逐字敲（默认，不碰剪贴板，禁粘贴的输入框也能用）；"
                         f"paste={PASTE_LABEL} 粘贴（快，但可能被网站拦）")
-    p.add_argument("--auto-paste-chars", type=int, default=DEFAULT_AUTO_PASTE_CHARS,
+    p.add_argument("--auto-paste-chars", type=non_negative_int,
+                   default=DEFAULT_AUTO_PASTE_CHARS,
                    metavar="N",
                    help="文本达到 N 个字符时自动改用粘贴（默认 0 = 关闭，始终逐字输入）")
     p.add_argument("--hotkey", choices=HOTKEY_CHOICES, default=DEFAULT_HOTKEY,
@@ -1465,7 +1485,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--trigger", choices=TRIGGER_CHOICES + tuple(TRIGGER_ALIASES),
                    default="hotkey",
                    help="开始输入的方式（默认 hotkey：按 --hotkey 指定的快捷键开始）")
-    p.add_argument("--delay", type=float, default=3.0,
+    p.add_argument("--delay", type=non_negative_float, default=3.0,
                    help="--trigger delay 时的等待秒数（默认 3）")
     p.add_argument("--speed", default=25.0,
                    type=non_negative_float,
@@ -1491,7 +1511,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="逐字打字时不要临时切换到英文键盘布局（中文输入法下可能丢字）")
     p.add_argument("--dry-run", action="store_true", help="只打印按键计划，不真正输入")
     p.add_argument("--selftest", action="store_true", help="检查环境、剪贴板与辅助功能权限")
-    p.add_argument("--version", action="version", version="autotype.py 1.6.1")
+    p.add_argument("--version", action="version", version="autotype.py 1.6.2")
     return p
 
 
@@ -1503,16 +1523,37 @@ def parse_click(value: str) -> tuple[int, int]:
         raise SystemExit(f"--click 参数格式应为 X,Y，例如 640,420（收到 {value!r}）")
 
 
+def decode_text_bytes(raw: bytes) -> str:
+    """
+    解码外部文本：剥 UTF-8 BOM，先按 UTF-8、再按 GB18030（兼容简体中文 ANSI/GBK），
+    都不行就替换非法字节。中文 Windows 上记事本默认存 ANSI，固定按 UTF-8 读会直接抛
+    UnicodeDecodeError，用户只能看到一段裸 traceback。
+    """
+    if raw.startswith(b"\xef\xbb\xbf"):
+        raw = raw[3:]
+    for encoding in ("utf-8", "gb18030"):
+        try:
+            return raw.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", "replace")
+
+
 def load_text(args) -> str | None:
     """返回要输入的文本；None 表示进入剪贴板监听模式。"""
     if args.text is not None:
         return args.text
     if args.file is not None:
         if args.file == "-":
-            return sys.stdin.read()
+            # 标准输入同样按 UTF-8 解：sys.stdin.read() 会用控制台代码页（GBK）
+            # 并且带 surrogateescape，管道里的 UTF-8 会变成乱码甚至孤立代理。
+            stream = getattr(sys.stdin, "buffer", None)
+            if stream is None:
+                return sys.stdin.read()
+            return decode_text_bytes(stream.read())
         try:
-            with open(args.file, "r", encoding="utf-8") as f:
-                return f.read()
+            with open(args.file, "rb") as f:
+                return decode_text_bytes(f.read())
         except OSError as exc:
             raise SystemExit(f"读取文件失败: {exc}")
     return None
@@ -1527,6 +1568,14 @@ def print_countdown(seconds: float) -> None:
         time.sleep(1.0)
     sys.stdout.write("\r" + " " * 40 + "\r")
     sys.stdout.flush()
+
+
+def non_negative_int(value: str) -> int:
+    """argparse 类型：拒绝负数（--auto-paste-chars 为负会让一切输入都走粘贴）。"""
+    number = int(value)
+    if number < 0:
+        raise argparse.ArgumentTypeError("不能是负数")
+    return number
 
 
 def non_negative_float(value: str) -> float:
