@@ -1,46 +1,47 @@
 @echo off
-chcp 65001 >nul
-setlocal enabledelayedexpansion
+setlocal
 cd /d "%~dp0"
-title 自动打字机
-
-rem ---- 根据 --hotkey 参数决定标题里显示的快捷键
-set "LABEL=Ctrl+Alt+Shift+N"
-echo %* | findstr /i /c:"ctrl-alt-n" >nul && set "LABEL=Ctrl+Alt+N"
+title autotyper
 
 echo ================================================================
-echo  自动打字机 v1.6（Windows）
-echo  用法：复制文本 =^> 点进输入框 =^> 按 !LABEL!
-echo  Ctrl+C 退出 ^| 输入中按 Esc 中止 ^| 相同内容只输入一次
+echo  autotyper v1.6.1 - Windows launcher
+echo  copy text  -^>  click the input box  -^>  press Ctrl+Alt+Shift+N
+echo  Ctrl+C quits  ^|  Esc aborts typing
 echo ================================================================
 echo.
 
 if not exist "autotype.py" (
-    echo [错误] 找不到 autotype.py，请把本文件放在脚本同一个文件夹里。
+    echo [ERROR] autotype.py not found. Keep this file in the same folder.
     pause
     exit /b 1
 )
 
-rem ---- 找 Python：优先 python，其次 py 启动器
+rem Probe by actually running Python. "where python" also matches the
+rem Microsoft Store stub (WindowsApps\python.exe), which is not a working
+rem interpreter, so a real "-c import sys" test is the only reliable check.
 set "PY="
-where python >nul 2>nul && set "PY=python"
+python -c "import sys" >nul 2>nul && set "PY=python"
+if not defined PY py -c "import sys" >nul 2>nul && set "PY=py"
 if not defined PY (
-    where py >nul 2>nul && set "PY=py"
-)
-if not defined PY (
-    echo [错误] 没有找到 Python。
-    echo        请先安装 Python 3.10 或更新版本：https://www.python.org/downloads/
-    echo        安装时记得勾选 "Add python.exe to PATH"。
+    echo [ERROR] Python not found or not working.
+    echo         Install Python 3.9+ from https://www.python.org/downloads/
+    echo         and tick "Add python.exe to PATH" in the installer.
+    echo.
+    echo         Python installed but still not found? Add these to PATH
+    echo         ^(adjust the version number^), then reopen the terminal:
+    echo           %USERPROFILE%\AppData\Local\Programs\Python\Python312
+    echo           %USERPROFILE%\AppData\Local\Programs\Python\Python312\Scripts
+    echo         Or call it with a full path:
+    echo           "%USERPROFILE%\AppData\Local\Programs\Python\Python312\python.exe" autotype.py
     pause
     exit /b 1
 )
 
 "%PY%" autotype.py %*
 
-rem 出错时停一下，避免窗口一闪而过看不到提示
 if errorlevel 1 (
     echo.
-    echo [脚本已退出，错误码 %errorlevel%]
+    echo [autotyper exited with code %errorlevel%]
     pause
 )
 endlocal

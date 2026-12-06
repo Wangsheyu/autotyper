@@ -30,8 +30,8 @@ class FakeWinAPI:
         self.calls.append(("unicode", text))
         return len(text)
 
-    def send_key(self, vk, shift=False):
-        self.calls.append(("key", vk, shift))
+    def send_key(self, vk, shift=False, ctrl=False):
+        self.calls.append(("key", vk, shift, ctrl))
         return 2
 
     def reset_modifiers(self):
@@ -105,13 +105,13 @@ class TestWinTyper(WinTestCase):
         typer = at.WinTyper(speed=0, jitter=False, newline="shift-enter")
         typer.type_text("a\r\nb")
         self.assertEqual([c for c in self.fake.calls if c[0] == "key"],
-                         [("key", at.VK_RETURN, True)])
+                         [("key", at.VK_RETURN, True, False)])
 
     def test_plain_enter_newline(self):
         typer = at.WinTyper(speed=0, jitter=False, newline="enter")
         typer.type_text("a\nb")
         self.assertEqual([c for c in self.fake.calls if c[0] == "key"],
-                         [("key", at.VK_RETURN, False)])
+                         [("key", at.VK_RETURN, False, False)])
 
     def test_space_newline_mode(self):
         typer = at.WinTyper(speed=0, jitter=False, newline="space")
@@ -151,7 +151,7 @@ class TestWinTyper(WinTestCase):
         typer = at.WinTyper(speed=0, jitter=False)
         self.assertTrue(typer.paste_text("hello", restore_clipboard=True))
         self.assertIn(("write_clipboard", "hello"), self.fake.calls)
-        self.assertIn(("key", at.VK_V, False), self.fake.calls)
+        self.assertIn(("key", at.VK_V, False, True), self.fake.calls)     # ctrl=True
         self.assertEqual(self.fake.calls[-1], ("write_clipboard", "clip"))
 
 
@@ -238,6 +238,21 @@ class TestWinInputStruct(unittest.TestCase):
         self.assertEqual(captured[2].ki.wScan, int.from_bytes(high, "little"))
         self.assertEqual(captured[4].ki.wScan, int.from_bytes(low, "little"))
 
+    def test_send_key_with_ctrl_wraps_release(self):
+        """粘贴必须有 Ctrl 的按下/松开，否则只会敲出一个 v。"""
+        w = at._Win32()
+        captured = []
+        w.send = lambda inputs: captured.extend(inputs) or len(inputs)
+        w.send_key(at.VK_V, ctrl=True)
+        vks = [(e.ki.wVk, e.ki.dwFlags) for e in captured]
+        self.assertEqual(vks, [(at.VK_CONTROL, 0), (at.VK_V, 0),
+                               (at.VK_V, 0x0002), (at.VK_CONTROL, 0x0002)])
+
+    def test_send_rejects_garbage_input(self):
+        w = at._Win32()
+        w.load = lambda: True
+        self.assertEqual(w.send(["不是 INPUT"]), 0)
+
     def test_send_key_with_shift_wraps_release(self):
         w = at._Win32()
         captured = []
@@ -249,6 +264,7 @@ class TestWinInputStruct(unittest.TestCase):
 
     def test_unavailable_backend_is_safe(self):
         w = at._Win32()
+        w.load = lambda: False            # 显式模拟「后端不可用」，别依赖平台
         self.assertEqual(w.send(["x"]), 0)
         self.assertEqual(w.read_clipboard(), "")
         self.assertFalse(w.write_clipboard("x"))

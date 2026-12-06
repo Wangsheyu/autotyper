@@ -153,6 +153,7 @@ class _FakeCG:
         self.enabled.append(bool(enable))
 
 
+@unittest.skipUnless(at.IS_MAC, "测的是 macOS 的 CGEventTap 拦截逻辑")
 class TestHotkeyTap(unittest.TestCase):
     """⌘⌥N 拦截逻辑（用假的 CoreGraphics，不创建真实监听）。"""
 

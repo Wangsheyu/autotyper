@@ -26,8 +26,10 @@ def run_watch(extra_args, clipboard_text, *, preset=False):
     """启动 watch 进程，返回 (进程, 输出)。preset=True 时先写剪贴板再启动。"""
     if preset:
         at.write_clipboard(clipboard_text)
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")   # 子进程固定 UTF-8，不受 CI 变量影响
     proc = subprocess.Popen(BASE_ARGS + extra_args, stdout=subprocess.PIPE,
-                            stderr=subprocess.STDOUT, text=True)
+                            stderr=subprocess.STDOUT, text=True,
+                            encoding="utf-8", errors="replace", env=env)
     if not preset:
         time.sleep(1.5)
         at.write_clipboard(clipboard_text)

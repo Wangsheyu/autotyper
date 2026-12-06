@@ -235,7 +235,74 @@ macOS 对密码框启用「安全输入」禁止一切模拟按键；Windows 的
 |---|---|
 | `autotype.py` | 主脚本（macOS + Windows 双后端） |
 | `start-autotype.command` / `start-autotype.bat` | 双击启动（macOS / Windows） |
-| `tests/test_autotype.py` | 纯逻辑单元测试（跨平台） |
+| `tests/test_autotype.py` | 纯逻辑单元测试（跨平台；`TestHotkeyTap` 仅 macOS 运行） |
 | `tests/test_windows.py` | Windows 后端测试（假 Win32 层，任意平台可跑） |
 | `tests/test_watch_integration.py` | 剪贴板监听集成测试 |
 | `tests/e2e_mac.py` | macOS 真实按键端到端测试 |
+
+### 跑测试
+
+在仓库根目录（`autotype.py` 所在目录）执行，三个测试文件会自动被发现：
+
+~~~bash
+# macOS
+python3 -m unittest discover -s tests -v
+~~~
+
+~~~bat
+:: Windows
+python -m unittest discover -s tests -v
+:: 没有 python 就用 py（安装 Python 时自带的启动器）
+py -m unittest discover -s tests -v
+~~~
+
+预期结果：**70 项全部通过**。其中
+
+- `tests/test_windows.py` 用「假 Win32 层」记录该发哪些按键，所以**在 macOS 上也能跑**，
+  不需要真的动键盘
+- Windows 上跳过 `TestHotkeyTap`（那是 macOS `CGEventTap` 的拦截逻辑，共 16 项）；
+  Windows 侧的快捷键逻辑由 `TestWinHotkeyTap` 覆盖
+- `tests/e2e_mac.py` 会真的操作键盘和 TextEdit，只在 macOS 上手动跑：
+  `python3 tests/e2e_mac.py`（需先退出 TextEdit，且屏幕不能锁定）
+
+### Windows 提示「没找到 Python」但明明装了
+
+最常见的原因不是没装，而是 **PATH 没生效**，或者 `python` 被系统里的
+「Microsoft Store 应用安装程序」占位符挡住了（它不是真的 Python，运行只会打印一句提示）。
+
+先分辨是哪种情况：
+
+~~~bat
+where python
+python -c "import sys; print(sys.version)"
+py -0
+~~~
+
+- `python -c` 能打印版本号 → PATH 正常，直接用
+- 提示找不到命令，但 `py -0` 能列出版本 → 用 `py` 代替 `python`
+- `where python` 指向 `...\WindowsApps\python.exe` → 那是 Store 占位符，
+  关掉它：**设置 → 应用 → 高级应用设置 → 应用执行别名**，把 `python.exe` / `python3.exe` 关掉
+
+把 Python 加进 PATH（临时，只对当前窗口有效）：
+
+~~~bat
+set PATH=%LOCALAPPDATA%\Programs\Python\Python314;%LOCALAPPDATA%\Programs\Python\Python314\Scripts;%PATH%
+~~~
+
+永久生效（把版本号换成你自己的）：
+
+1. `Win + R` → 输入 `sysdm.cpl` → 高级 → **环境变量**
+2. 在「用户变量」里选中 `Path` → 编辑 → 新建，加入上面那两行路径
+3. **关掉并重新打开**终端（旧窗口不会自动读取新 PATH）
+
+或者直接重跑 Python 安装程序，勾选 `Add python.exe to PATH`。
+
+`start-autotype.bat` 已经改成「真的试着运行一次 Python」来判断可用性，
+遇到 Store 占位符会自动改试 `py`，两个都不行时才会报错并打印上面这份指引。
+
+### 输出重定向到文件时崩溃（GBK 代码页）
+
+简体中文 Windows 的控制台代码页是 936（GBK）。把输出接管道或写文件时，
+Python 会退回 GBK 编码，遇到 `✓` `⌘` 这类符号以前会直接抛 `UnicodeEncodeError`。
+v1.6.1 起标准流统一 `errors="replace"`，Windows 上的提示也改用 ASCII 标记
+（`[OK]` / `[X]` / `[!]`），中文正文照常输出。

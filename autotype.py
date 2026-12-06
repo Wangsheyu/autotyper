@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-autotype.py —— 自动打字机（v1.6，macOS + Windows）
+autotype.py —— 自动打字机（v1.6.1，macOS + Windows）
 
 把「你复制到剪贴板的文本」输入到当前获得焦点的输入框（网页、聊天框、任意 App）。
 
@@ -64,6 +64,19 @@ import time
 
 IS_MAC = sys.platform == "darwin"
 IS_WIN = sys.platform == "win32"
+
+# Windows 下把输出重定向到文件/管道时，Python 会退回系统代码页（简体中文 = GBK），
+# ⌘ ✓ ⚠ 这类符号编不出来会直接抛 UnicodeEncodeError。这里统一兜底：
+# 编不了的字符替换成 ? 而不是崩，另外下面的提示改用 ASCII 标记。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(errors="replace")
+    except (AttributeError, ValueError, OSError):
+        pass
+
+OK_MARK = "✓" if not IS_WIN else "[OK]"
+BAD_MARK = "✗" if not IS_WIN else "[X]"
+WARN_MARK = "⚠️" if not IS_WIN else "[!]"
 
 # Windows 虚拟键/修饰键常量（纯整数，放在这里让两台平台共用同一份快捷键表结构）
 VK_RETURN = 0x0D
@@ -176,7 +189,7 @@ TRIGGER_CHOICES = ("hotkey", "delay", "now")
 # 兼容旧写法：--trigger cmd-v / cmd-shift-v 等价于 --trigger hotkey
 TRIGGER_ALIASES = {name: "hotkey" for name in HOTKEYS}
 TRIGGER_HELP = {
-    "hotkey": "复制后按快捷键开始输入（默认 ⌘⌥N；这一次按键由脚本接管）",
+    "hotkey": f"复制后按快捷键开始输入（默认 {DEFAULT_LABEL}；这一次按键由脚本接管）",
     "delay": "复制后倒计时 --delay 秒自动开始（旧行为）",
     "now": "复制后立即输入，不等待任何操作",
 }
@@ -1026,6 +1039,8 @@ class _Win32:
         """一次 SendInput 送出多个事件（保持顺序、减少系统调用）。"""
         if not inputs or not self.load():
             return 0
+        if not all(isinstance(item, INPUT) for item in inputs):
+            return 0            # 调用方传错类型时静默返回，不把底层 TypeError 抛给用户
         array = (INPUT * len(inputs))(*inputs)
         return int(self.user32.SendInput(len(inputs), array, ctypes.sizeof(INPUT)))
 
@@ -1045,14 +1060,19 @@ class _Win32:
                 events.append(self._key_input(scan=unit, flags=KEYEVENTF_UNICODE | KEYEVENTF_KEYUP))
         return self.send(events)
 
-    def send_key(self, vk: int, shift: bool = False) -> int:
+    def send_key(self, vk: int, shift: bool = False, ctrl: bool = False) -> int:
+        """按一个键（可选先按住 Shift / Ctrl）。修饰键必须真实按下再松开。"""
         events = []
+        if ctrl:
+            events.append(self._key_input(vk=VK_CONTROL))
         if shift:
             events.append(self._key_input(vk=VK_SHIFT))
         events.append(self._key_input(vk=vk))
         events.append(self._key_input(vk=vk, flags=KEYEVENTF_KEYUP))
         if shift:
             events.append(self._key_input(vk=VK_SHIFT, flags=KEYEVENTF_KEYUP))
+        if ctrl:
+            events.append(self._key_input(vk=VK_CONTROL, flags=KEYEVENTF_KEYUP))
         return self.send(events)
 
     def reset_modifiers(self) -> None:
@@ -1272,7 +1292,7 @@ class WinTyper:
             print("写入剪贴板失败。", file=sys.stderr)
             return False
         self._wait(0.15)
-        _winapi.send_key(VK_V)          # Ctrl+V：shift=False
+        _winapi.send_key(VK_V, ctrl=True)      # Ctrl 按下 → V → V 松开 → Ctrl 松开
         self._wait(0.35)
         if restore_clipboard:
             _winapi.write_clipboard(original)
@@ -1322,7 +1342,7 @@ class WinHotkeyTap:
             if not self._register():
                 self._disabled = True
                 if self.verbose:
-                    print(f"⚠️ 无法注册快捷键 {self.label}（可能已被别的程序占用），"
+                    print(f"{WARN_MARK} 无法注册快捷键 {self.label}（可能已被别的程序占用），"
                           "之后不会再拦截它")
 
     def _register(self) -> bool:
@@ -1363,18 +1383,18 @@ def selftest_windows() -> int:
     """Windows 环境自检。"""
     ok = True
     cb = read_clipboard()
-    print(f"剪贴板读取    : ✓ （当前 {len(cb)} 字符）")
+    print(f"剪贴板读取    : {OK_MARK} （当前 {len(cb)} 字符）")
 
     if not _winapi.load():
-        print("Win32 API     : ✗ 无法加载 user32/kernel32")
+        print(f"Win32 API     : {BAD_MARK} 无法加载 user32/kernel32")
         return 1
-    print("Win32 API     : ✓ SendInput / 剪贴板 / RegisterHotKey 已就绪")
+    print(f"Win32 API     : {OK_MARK} SendInput / 剪贴板 / RegisterHotKey 已就绪")
 
     tap = WinHotkeyTap(verbose=False)
     if tap.start():
-        print(f"快捷键触发器  : ✓ 可注册（按 {tap.label} 触发输入；不待命时不占用）")
+        print(f"快捷键触发器  : {OK_MARK} 可注册（按 {tap.label} 触发输入；不待命时不占用）")
     else:
-        print(f"快捷键触发器  : ✗ {tap.label} 注册失败（已被别的程序占用？），"
+        print(f"快捷键触发器  : {BAD_MARK} {tap.label} 注册失败（已被别的程序占用？）,"
               "将自动退回倒计时方式")
         ok = False
 
@@ -1389,11 +1409,12 @@ def selftest_windows() -> int:
     tokens = plan_tokens(sample, "shift-enter")
     print(f"按键计划      : {len(tokens)} 个动作，示例 {sample!r}")
     if tokens[0] != ("text", "第"):
-        print("✗ 按键计划异常")
+        print(f"{BAD_MARK} 按键计划异常")
         ok = False
     est = estimate_seconds(sample, "shift-enter", 25)
     print(f"耗时估计      : 约 {est:.2f} 秒（2 行示例，25 字/秒）")
-    print("结论          :", "环境就绪，可以开始使用 ✓" if ok else "请先处理上面标记 ✗ 的项")
+    print("结论          :", f"环境就绪，可以开始使用 {OK_MARK}" if ok
+          else f"请先处理上面标记 {BAD_MARK} 的项")
     return 0 if ok else 2
 
 
@@ -1419,12 +1440,12 @@ def build_parser() -> argparse.ArgumentParser:
         epilog=(
             "示例:\n"
             f"  {RUN_HINT:<42}监听剪贴板，复制后按 {DEFAULT_LABEL} 输入\n"
-            "  python3 autotype.py --text '你好'          直接输入指定文本\n"
-            "  python3 autotype.py --file note.txt       输入文件内容\n"
-            "  python3 autotype.py --trigger delay       老行为：倒计时后自动输入\n"
-            "  python3 autotype.py --method paste        一律用粘贴（最快）\n"
-            "  python3 autotype.py --dry-run --text x    只看计划不输入\n"
-            "  python3 autotype.py --selftest            环境/权限自检\n"
+            f"  {RUN_HINT} autotype.py --text '你好'          直接输入指定文本\n"
+            f"  {RUN_HINT} autotype.py --file note.txt       输入文件内容\n"
+            f"  {RUN_HINT} autotype.py --trigger delay       老行为：倒计时后自动输入\n"
+            f"  {RUN_HINT} autotype.py --method paste        一律用粘贴（最快）\n"
+            f"  {RUN_HINT} autotype.py --dry-run --text x    只看计划不输入\n"
+            f"  {RUN_HINT} autotype.py --selftest            环境/权限自检\n"
             "\n触发方式:\n"
             + "\n".join(f"  {k:<12}{v}" for k, v in TRIGGER_HELP.items())
             + "\n\n换行模式:\n"
@@ -1446,7 +1467,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="开始输入的方式（默认 hotkey：按 --hotkey 指定的快捷键开始）")
     p.add_argument("--delay", type=float, default=3.0,
                    help="--trigger delay 时的等待秒数（默认 3）")
-    p.add_argument("--speed", type=float, default=25.0,
+    p.add_argument("--speed", default=25.0,
+                   type=non_negative_float,
                    help="打字速度，字/秒（默认 25；0 表示不等待）")
     p.add_argument("--newline", choices=NEWLINE_CHOICES, default="shift-enter",
                    help="换行的处理方式（默认 shift-enter）")
@@ -1469,7 +1491,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="逐字打字时不要临时切换到英文键盘布局（中文输入法下可能丢字）")
     p.add_argument("--dry-run", action="store_true", help="只打印按键计划，不真正输入")
     p.add_argument("--selftest", action="store_true", help="检查环境、剪贴板与辅助功能权限")
-    p.add_argument("--version", action="version", version="autotype.py 1.6")
+    p.add_argument("--version", action="version", version="autotype.py 1.6.1")
     return p
 
 
@@ -1507,6 +1529,14 @@ def print_countdown(seconds: float) -> None:
     sys.stdout.flush()
 
 
+def non_negative_float(value: str) -> float:
+    """argparse 类型：拒绝负数速度。"""
+    number = float(value)
+    if number < 0:
+        raise argparse.ArgumentTypeError("不能是负数")
+    return number
+
+
 def _prepare(text: str, args) -> str:
     text = clean_text(text, strip=not args.no_strip)
     if text and args.click:
@@ -1527,7 +1557,7 @@ def inject_text(text: str, args, typer: Typer, tap: "HotkeyTap | None" = None) -
     try:
         if method == "paste":
             if args.dry_run:
-                print(f"[dry-run] 将用 ⌘V 粘贴 {len(text)} 个字符：{preview(text, 60)!r}")
+                print(f"[dry-run] 将用 {PASTE_LABEL} 粘贴 {len(text)} 个字符：{preview(text, 60)!r}")
                 return
             print(f"[paste] 粘贴 {len(text)} 个字符…")
             typer.paste_text(text, restore_clipboard=args.restore_clipboard)
@@ -1575,7 +1605,7 @@ def watch(args, typer: Typer, tap: "HotkeyTap | None") -> int:
     print("=" * 64)
     trusted = is_accessibility_trusted()
     if trusted is False:
-        print("⚠️ 当前进程没有「辅助功能」权限，模拟按键与快捷键监听都会失效！")
+        print(f"{WARN_MARK} 当前进程没有「辅助功能」权限，模拟按键与快捷键监听都会失效！")
         print("   系统设置 → 隐私与安全性 → 辅助功能 → 勾选你的终端 App")
         print("   设置后通常需要重启终端；可运行 --selftest 复查。\n")
 
@@ -1675,7 +1705,7 @@ def selftest() -> int:
     else:
         print("辅助功能权限  : ? 无法判断（AXIsProcessTrusted 不可用）")
 
-    tap = HotkeyTap(DEFAULT_HOTKEY)
+    tap = HotkeyTap(hotkey=DEFAULT_HOTKEY)
     if tap.start():
         tap.pump(0.05)
         tap.stop()
@@ -1718,6 +1748,13 @@ def selftest() -> int:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
 
+    if args.click:                                # 先校验，别等捕获到文本才在监听中途退出
+        try:
+            parse_click(args.click)
+        except SystemExit as exc:                 # parse_click 用 SystemExit 报错
+            print(str(exc), file=sys.stderr)
+            return 2
+
     if args.selftest:
         return selftest()
 
@@ -1729,7 +1766,7 @@ def main(argv: list[str] | None = None) -> int:
         tap = HotkeyTap(hotkey=args.hotkey)
         if not tap.start():
             hint = "快捷键被别的程序占用？" if IS_WIN else "辅助功能权限不足？"
-            print(f"⚠️ 无法监听 {HOTKEY_LABELS[args.hotkey]}（{hint}），自动改用倒计时方式")
+            print(f"{WARN_MARK} 无法监听 {HOTKEY_LABELS[args.hotkey]}（{hint}），自动改用倒计时方式")
             tap = None
             args.trigger = "delay"
 
