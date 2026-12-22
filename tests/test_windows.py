@@ -288,5 +288,67 @@ class TestWinInputStruct(unittest.TestCase):
         self.assertFalse(w.write_clipboard("x"))
 
 
+class TestWinWatchHotkey(WinTestCase):
+    """Windows 版走同一套 watch()：先复制再启动也应能按快捷键输入。"""
+
+    def _run(self, clipboard, press_at, stop_after=8, mutate=None):
+        state = {"n": 0, "clip": clipboard}
+
+        def pump(seconds):
+            state["n"] += 1
+            if mutate is not None:
+                mutate(state["n"], state)
+            if state["n"] in press_at:
+                return 1                       # 模拟收到 WM_HOTKEY
+            if state["n"] >= stop_after:
+                raise KeyboardInterrupt
+            return 0
+
+        self.fake.pump = pump
+        args = at.build_parser().parse_args(
+            ["--trigger", "hotkey", "--poll", "0.01", "--dry-run", "--speed", "0"])
+        tap = at.WinHotkeyTap(hotkey=at.DEFAULT_WIN_HOTKEY)
+        self.assertTrue(tap.start())
+        self.fake.calls.clear()
+        original = at.read_clipboard
+        at.read_clipboard = lambda: state["clip"]
+        try:
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                rc = at.watch(args, at.WinTyper(speed=0), tap)
+        finally:
+            at.read_clipboard = original
+        return rc, buf.getvalue(), tap
+
+    def test_startup_clipboard_is_typed_on_hotkey(self):
+        rc, out, _ = self._run("预置内容", press_at=[2], stop_after=6)
+        self.assertEqual(rc, 0)
+        self.assertIn("已捕获剪贴板内容", out)
+        self.assertIn("text '预'", out)
+        self.assertIn("register", [c[0] for c in self.fake.calls])
+
+    def test_hotkey_registered_even_when_nothing_to_type(self):
+        rc, out, _ = self._run("", press_at=[2], stop_after=6)
+        self.assertEqual(rc, 0)
+        self.assertIn("剪贴板里没有文字", out)
+        self.assertIn("register", [c[0] for c in self.fake.calls],
+                      "没有待输入文本也必须注册快捷键，按下去才有反馈")
+
+    def test_clipboard_copied_after_start_still_works(self):
+        def mutate(n, state):
+            if n == 2:
+                state["clip"] = "后复制内容"
+
+        rc, out, _ = self._run("", press_at=[3], stop_after=7, mutate=mutate)
+        self.assertEqual(rc, 0)
+        self.assertIn("已捕获 5 个字符", out)
+        self.assertIn("text '后'", out)
+
+    def test_pressing_again_retypes_the_same_text(self):
+        rc, out, _ = self._run("重复内容", press_at=[2, 4], stop_after=7)
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.count("[type] 逐字输入"), 2, out)
+
+
 if __name__ == "__main__":
     unittest.main()
