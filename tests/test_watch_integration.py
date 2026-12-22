@@ -26,6 +26,8 @@ def run_watch(extra_args, clipboard_text, *, preset=False):
     """启动 watch 进程，返回 (进程, 输出)。preset=True 时先写剪贴板再启动。"""
     if preset:
         at.write_clipboard(clipboard_text)
+    else:
+        at.write_clipboard("")          # 先清空，模拟「启动后再复制」
     env = dict(os.environ, PYTHONIOENCODING="utf-8")   # 子进程固定 UTF-8，不受 CI 变量影响
     proc = subprocess.Popen(BASE_ARGS + extra_args, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True,
@@ -53,6 +55,14 @@ class TestWatchIntegration(unittest.TestCase):
         self.assertIn("[dry-run]", out, out[-500:])
         self.assertIn("text '初'", out)
         self.assertIn("text '始'", out)
+
+    def test_existing_clipboard_is_used_without_initial_flag(self):
+        """默认（不加 --initial）：启动时剪贴板里已有的内容也会被输入。"""
+        text = "默认捕获测试 " + uuid.uuid4().hex[:6]
+        proc, out = run_watch(["--delay", "0", "--speed", "0"], text, preset=True)
+        self.assertEqual(proc.returncode, 0, out[-500:])
+        self.assertIn("[dry-run]", out, out[-500:])
+        self.assertIn("已捕获剪贴板内容", out)
 
     def test_clipboard_change_triggers_typing(self):
         """启动后复制新内容 → 触发输入计划。"""

@@ -368,6 +368,63 @@ class TestHotkeyTap(unittest.TestCase):
         self.assertEqual(self.fake.enabled, [True, True])
 
 
+class _FakeWatchTap:
+    """给 watch() 用的假事件监听：在指定的 pump 次数上模拟「按下快捷键」。"""
+
+    label = "⌃⌥⌘N"
+    available = True
+
+    def __init__(self, press_at, stop_after):
+        self.armed = False
+        self.busy = False
+        self.triggered = False
+        self.pumps = 0
+        self.press_at = set(press_at)
+        self.stop_after = stop_after
+
+    def pump(self, _timeout=0.0):
+        self.pumps += 1
+        if self.pumps in self.press_at:
+            self.triggered = True
+        if self.pumps >= self.stop_after:
+            raise KeyboardInterrupt
+
+
+class TestWatchHotkeyBehaviour(unittest.TestCase):
+    """复制→启动 的顺序不应让快捷键失灵。"""
+
+    def _run(self, clipboard, press_at, stop_after=8):
+        args = at.build_parser().parse_args(
+            ["--trigger", "hotkey", "--poll", "0.01", "--dry-run", "--speed", "0"])
+        tap = _FakeWatchTap(press_at, stop_after)
+        original = at.read_clipboard
+        at.read_clipboard = lambda: clipboard
+        try:
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = at.watch(args, at.Typer(speed=0), tap)
+        finally:
+            at.read_clipboard = original
+        return rc, buf.getvalue(), tap
+
+    def test_startup_clipboard_is_picked_up_without_any_change(self):
+        rc, out, tap = self._run("预置内容", press_at=[2], stop_after=6)
+        self.assertEqual(rc, 0)
+        self.assertIn("已捕获剪贴板内容", out)
+        self.assertIn("text '预'", out)
+
+    def test_hotkey_stays_armed_when_nothing_to_type(self):
+        rc, out, tap = self._run("", press_at=[2], stop_after=6)
+        self.assertEqual(rc, 0)
+        self.assertIn("剪贴板里没有文字", out)
+        self.assertTrue(tap.armed, "没有待输入文本时也应保持待命并给出提示")
+
+    def test_pressing_again_retypes_the_same_text(self):
+        rc, out, tap = self._run("重复内容", press_at=[2, 4], stop_after=7)
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.count("[type] 逐字输入"), 2, out)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
 

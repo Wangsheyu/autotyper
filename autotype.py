@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-autotype.py —— 自动打字机（v1.6.3，macOS + Windows）
+autotype.py —— 自动打字机（v1.6.4，macOS + Windows）
 
 把「你复制到剪贴板的文本」输入到当前获得焦点的输入框（网页、聊天框、任意 App）。
 
@@ -1530,9 +1530,11 @@ def build_parser() -> argparse.ArgumentParser:
                    help="输入前先点击屏幕坐标，例如 --click 640,420")
     p.add_argument("--once", action="store_true", help="只处理一次剪贴板变化后退出")
     p.add_argument("--initial", action="store_true",
-                   help="启动时先输入剪贴板里已有的内容（默认只输入启动后新复制的）")
+                   help="保留参数：启动时剪贴板里已有的内容现在默认就会输入")
+    p.add_argument("--no-initial", action="store_true",
+                   help="启动时忽略剪贴板里已有的内容，只输入之后新复制的")
     p.add_argument("--repeat-ok", action="store_true",
-                   help="允许重复输入相同文本（默认相同内容只输入一次）")
+                   help="自动捕获时允许重复输入相同文本（默认相同内容只输入一次；按快捷键不受限）")
     p.add_argument("--no-strip", action="store_true",
                    help="保留文本结尾的换行（默认会去掉，避免误发送）")
     p.add_argument("--restore-clipboard", action="store_true",
@@ -1543,7 +1545,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="逐字打字时不要临时切换到英文键盘布局（中文输入法下可能丢字）")
     p.add_argument("--dry-run", action="store_true", help="只打印按键计划，不真正输入")
     p.add_argument("--selftest", action="store_true", help="检查环境、剪贴板与辅助功能权限")
-    p.add_argument("--version", action="version", version="autotype.py 1.6.3")
+    p.add_argument("--version", action="version", version="autotype.py 1.6.4")
     return p
 
 
@@ -1683,7 +1685,7 @@ def watch(args, typer: Typer, tap: "HotkeyTap | None") -> int:
         print(f" 用法：复制文本 → 在 {args.delay:g} 秒倒计时内点进网页输入框")
     else:
         print(" 用法：复制文本 → 立即输入到当前焦点输入框")
-    print(" Ctrl+C 退出 | 输入过程中按 Esc 中止 | 相同内容只输入一次")
+    print(" Ctrl+C 退出 | 输入过程中按 Esc 中止 | 随时复制新内容，按快捷键即输入")
     print("=" * 64)
     trusted = is_accessibility_trusted()
     if trusted is False:
@@ -1691,20 +1693,23 @@ def watch(args, typer: Typer, tap: "HotkeyTap | None") -> int:
         print("   系统设置 → 隐私与安全性 → 辅助功能 → 勾选你的终端 App")
         print("   设置后通常需要重启终端；可运行 --selftest 复查。\n")
 
-    # --initial：把启动时剪贴板里已有的内容当成待输入文本
-    last = "" if args.initial else read_clipboard()
+    # 启动时剪贴板里已有的内容也当成待输入文本（--no-initial 可以关掉）
+    last = read_clipboard()
     pending: str | None = None
     seen: set[int] = set()
-    if args.initial:
+    if not args.no_initial:
         text = clean_text(last, strip=not args.no_strip)
         if text.strip():
             pending = text
             print(f"已捕获剪贴板内容 {len(text)} 个字符：{safe_display(preview(text))}")
+            if args.trigger == "hotkey" and tap is not None and tap.available:
+                print(f"  → 把光标点进输入框后按 {tap.label}")
 
     try:
         while True:
             if tap is not None:
-                tap.armed = pending is not None and not tap.busy
+                # 始终待命：即使还没有待输入文本，按下快捷键也能立刻给出提示
+                tap.armed = args.trigger == "hotkey" and not tap.busy
                 tap.pump(max(0.05, args.poll))
             else:
                 time.sleep(max(0.05, args.poll))
@@ -1725,12 +1730,29 @@ def watch(args, typer: Typer, tap: "HotkeyTap | None") -> int:
                             print(f"  → 把光标点进输入框后按 {tap.label}")
                         sys.stdout.flush()
 
+            pressed = False
             if pending is None:
-                continue
+                # 没有待输入文本时按下快捷键：直接取「此刻」剪贴板里的内容
+                if args.trigger == "hotkey" and tap is not None and tap.triggered:
+                    tap.triggered = False
+                    current = read_clipboard()
+                    text = clean_text(current, strip=not args.no_strip)
+                    if text.strip():
+                        last = current
+                        pending = text
+                        pressed = True
+                        print(f"已捕获当前剪贴板 {len(text)} 个字符：{safe_display(preview(text))}")
+                        sys.stdout.flush()
+                    else:
+                        print(f"剪贴板里没有文字：请先复制要输入的内容，再按 {tap.label}")
+                        sys.stdout.flush()
+                        continue
+                else:
+                    continue
 
             go = False
             if args.trigger == "hotkey":
-                go = tap is not None and tap.triggered
+                go = pressed or (tap is not None and tap.triggered)
             elif args.trigger == "now":
                 go = True
             elif args.trigger == "delay":

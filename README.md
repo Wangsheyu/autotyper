@@ -131,6 +131,7 @@ python autotype.py --hotkey ctrl-alt-shift-n
 | `--text` / `--file` | — | 直接指定文字 / 从文件读（自动识别 UTF-8、GBK，剥掉 BOM） |
 | `--click` | — | 输入前先点击 `X,Y` |
 | `--dry-run` | 关 | 只演练，不动键盘 |
+| `--no-initial` | 关 | 启动时忽略剪贴板里已有的内容（默认会直接用） |
 
 完整参数见 `python3 autotype.py --help`（Windows：`python autotype.py --help`）。
 
@@ -138,7 +139,11 @@ python autotype.py --hotkey ctrl-alt-shift-n
 
 **Q：按了快捷键，什么都没发生？**
 
-先跑一次自检，它会逐项列出权限、剪贴板、快捷键、输入方式：
+先确认一件事：**先复制再启动、还是启动后再复制，都可以**——脚本启动时会把剪贴板里
+已有的内容当成待输入文本（想忽略可加 `--no-initial`）；按快捷键时剪贴板里若没有文字，
+终端会直接提示，不会毫无反应。
+
+再跑一次自检，它会逐项列出权限、剪贴板、快捷键、输入方式：
 
 ~~~bash
 python3 autotype.py --selftest     # Windows: python autotype.py --selftest
