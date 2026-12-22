@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-autotype.py —— 自动打字机（v1.6.4，macOS + Windows）
+autotype.py —— 自动打字机（v1.6.5，macOS + Windows）
 
 把「你复制到剪贴板的文本」输入到当前获得焦点的输入框（网页、聊天框、任意 App）。
 
@@ -1545,7 +1545,7 @@ def build_parser() -> argparse.ArgumentParser:
                    help="逐字打字时不要临时切换到英文键盘布局（中文输入法下可能丢字）")
     p.add_argument("--dry-run", action="store_true", help="只打印按键计划，不真正输入")
     p.add_argument("--selftest", action="store_true", help="检查环境、剪贴板与辅助功能权限")
-    p.add_argument("--version", action="version", version="autotype.py 1.6.4")
+    p.add_argument("--version", action="version", version="autotype.py 1.6.5")
     return p
 
 
